@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/codes-gy/live-platform/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/codes-gy/live-platform/actions/workflows/ci.yml)
 
-> PC 화면 공유 · 휴대폰 카메라 라이브를 다른 기기에서 로그인 없이 시청하는 서비스를 Heroku에 상시 운영하고, 권한 · 방송 상태 전이 · 웹훅 · 중복 결제 승인을 백엔드 테스트 149개로 검증합니다.
+> PC 화면 공유 · 휴대폰 카메라 라이브를 다른 기기에서 로그인 없이 시청하는 서비스를 Heroku에 상시 운영하고, 권한 · 방송 상태 전이 · 웹훅 · 중복 결제 승인을 백엔드 테스트 158개로 검증합니다.
 
 PC 화면 공유나 휴대폰 카메라로 라이브 방송을 송출하고, 다른 기기에서 로그인 없이 실시간으로 시청하는 웹 서비스입니다.
 
@@ -32,6 +32,8 @@ PC 화면 공유나 휴대폰 카메라로 라이브 방송을 송출하고, 다
 | 같은 결제 승인 통지가 반복되면 후원이 두 번 적립될 수 있음 | 주문 행 `FOR UPDATE` 잠금 + `order_id` · `payment_key` 유니크 + 토스 `Idempotency-Key` ([DESIGN 7.1절](docs/DESIGN.md#71-도네이션-12-토스페이먼츠-테스트-모드-구현됨)) | `DonationControllerTest`: 같은 승인 반복 시 1회 적립 · 토스 1회 호출 |
 | 후원 승인이 토스 응답(최대 35초)을 기다리는 동안 DB 행 잠금 · 커넥션을 붙잡음, 토스 승인 뒤 커밋 실패 시 적립 누락 | 잠금 · 표시 커밋 → 트랜잭션 밖 토스 호출 → 잠금 · 반영의 세 단계, 결과 모름은 `CONFIRMING` + 1분 주기 토스 조회 ([ADR 0007](docs/adr/0007-donation-confirm-outside-transaction.md)) | 대기 중 같은 행 `FOR UPDATE NOWAIT` 실패 → 성공, 동시 승인 토스 1회, 반영 실패 뒤 정리 작업으로 1회 적립 ([기록](docs/troubleshooting/donation-confirm-holds-row-lock.md)) |
 | 운영에서 `JWT_SECRET`을 빠뜨려도 저장소에 공개된 기본값으로 떠서 토큰 위조 가능 | `COOKIE_SECURE=true` 또는 `prod` 프로필이면 기본값 · 짧은 키로 기동 거부 ([ADR 0006](docs/adr/0006-reject-default-jwt-secret-in-production.md)) | `JwtProviderSecretTest` 4개 ([기록](docs/troubleshooting/jwt-default-secret.md)) |
+| 녹화 종료 웹훅을 놓치면 녹화가 영원히 `RECORDING`("만드는 중")으로 남음 | 10분마다 6시간 넘은 `RECORDING` 녹화를 LiveKit Egress 상태 조회로 READY · FAILED 정리, 반영은 행 잠금 뒤 재확인 ([ADR 0008](docs/adr/0008-reconcile-stale-recordings-by-egress-lookup.md)) | `RecordingReconcileTest` 9개: 완료 → READY · 실패/없음 → FAILED · 진행 중 유지 · 동시 2회 실행 시 1회 반영 ([기록](docs/troubleshooting/recording-stuck-in-recording.md)) |
+| 프론트 댓글 합치기 리듀서 등 순수 로직을 확인할 자동 테스트가 없음 | Vitest(노드 환경)로 리듀서 · 유틸 단위 테스트, CI에 `npm test` 추가 ([ADR 0009](docs/adr/0009-frontend-unit-tests-with-vitest.md)) | 41개 통과, 리듀서를 일부러 깨면 2개 실패 ([기록](docs/troubleshooting/frontend-no-unit-tests.md)) |
 | 자체 호스팅 compose로 띄우면 후원 503 · 녹화 꺼짐 | `docker-compose.prod.yml`에 `TOSS_*` · `R2_*` 선택 전달 | `docker compose config`로 전달 확인 ([기록](docs/troubleshooting/self-host-compose-missing-env.md)) |
 
 ## 주요 기능
@@ -123,7 +125,7 @@ PC 화면 공유나 휴대폰 카메라로 라이브 방송을 송출하고, 다
 | Frontend | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4 | `/api` rewrites로 백엔드와 같은 출처를 만들어 쿠키 인증 · CORS를 단순하게 유지 |
 | Streaming | LiveKit (WebRTC SFU) — `livekit-client`, `@livekit/components-react`, `livekit-server` Java SDK | 미디어 서버를 직접 운영하지 않고 저지연 1:N 송출, 화면 공유 소리 · 모바일 브라우저 지원이 SDK에 있음. P2P는 시청자 수 한계, RTMP/HLS는 지연이 수 초 |
 | Payment · Storage | 토스페이먼츠(테스트 모드), Cloudflare R2 | 선택 기능(도네이션 · 녹화). R2는 S3 호환이라 서명 주소로 비공개 재생 |
-| Test | JUnit 5, Testcontainers(PostgreSQL), MockMvc — 149개, Playwright(E2E 4개) | 실제 PostgreSQL로 통합 테스트, LiveKit · 토스 · R2는 가짜 구현으로 대체 |
+| Test | JUnit 5, Testcontainers(PostgreSQL), MockMvc — 158개, Vitest(프론트 단위 41개), Playwright(E2E 4개) | 실제 PostgreSQL로 통합 테스트, LiveKit · 토스 · R2는 가짜 구현으로 대체. 프론트 순수 로직은 브라우저 없이 Vitest로 |
 | Infra | Heroku(컨테이너), Neon(PostgreSQL), LiveKit Cloud, GitHub Actions(CI) | HTTPS 자동(카메라 · 화면 공유는 보안 컨텍스트 필요), DB를 앱 밖에 두어 앱을 다시 만들어도 데이터 유지 |
 
 자세한 비교는 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) 1절과 [`docs/DESIGN.md`](docs/DESIGN.md) 8절을 참고하세요.
@@ -198,12 +200,12 @@ npm run dev                                # http://localhost:3000
 ## 테스트 실행 방법
 
 ```bash
-(cd backend && ./gradlew test)                 # 149개, Testcontainers가 PostgreSQL을 띄움 → Docker 실행 필요
-(cd frontend && npm run lint && npm run build)
+(cd backend && ./gradlew test)                 # 158개, Testcontainers가 PostgreSQL을 띄움 → Docker 실행 필요
+(cd frontend && npm run lint && npm test && npm run build)   # npm test = Vitest 단위 테스트 41개
 (cd frontend && E2E_BASE_URL=http://localhost:3000 npm run e2e)   # 브라우저 E2E (실행 중인 서버 필요, frontend/e2e/README.md)
 ```
 
-백엔드 테스트는 비로그인 · 소유자 · 다른 사용자별 허용/거절, 상태 전이, 웹훅 서명 위조 · 중복, 방송자 이탈 유예, 주기 정리, 댓글 권한 · SSE, 도네이션 승인 · 중복 적립 방지, 녹화 상태 · 재생 주소를 검증합니다. LiveKit · 토스 · R2 호출은 테스트용 가짜 구현(`FakeLiveKitRoomClient` · `FakeLiveKitRecorder` · `FakeTossPaymentsClient` · `FakeRecordingStorage`)으로 대체합니다. PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 같은 검사를 실행합니다.
+백엔드 테스트는 비로그인 · 소유자 · 다른 사용자별 허용/거절, 상태 전이, 웹훅 서명 위조 · 중복, 방송자 이탈 유예, 주기 정리(LIVE 방송 · 결과 모르는 후원 · 멈춘 녹화), 댓글 권한 · SSE, 도네이션 승인 · 중복 적립 방지, 녹화 상태 · 재생 주소를 검증합니다. LiveKit · 토스 · R2 호출은 테스트용 가짜 구현(`FakeLiveKitRoomClient` · `FakeLiveKitRecorder` · `FakeTossPaymentsClient` · `FakeRecordingStorage`)으로 대체합니다. 프론트 단위 테스트(`frontend/src/lib/*.test.ts`, Vitest)는 댓글 합치기 리듀서와 시간 · 크기 · 이동 경로 유틸을 확인합니다. PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 같은 검사를 실행합니다.
 
 브라우저 E2E(`frontend/e2e`, Playwright)는 가짜 카메라 · 마이크로 실제 송출 → 비로그인 시청(영상 · 소리) → 댓글 실시간 수신 → 종료와, 비로그인 · 다른 사용자 권한 거절을 확인합니다. 운영 주소에서 4개 모두 통과했습니다(11-17).
 
@@ -231,8 +233,8 @@ scripts/self-host.sh up                    # 대안: 한 대에서 DB까지 Dock
 - 녹화는 LiveKit Cloud 무료 플랜 한도(월 60분) 안에서 동작합니다. 한도를 넘거나 R2 설정이 없으면 방송은 정상이고 다시보기만 만들어지지 않습니다.
 - 도네이션은 토스페이먼츠 **테스트 모드**입니다(실제 결제 없음). 운영 서비스에는 테스트 키가 설정되어 있지만, 결제창에서 테스트 결제 → 승인 → 적립까지 전체 흐름은 아직 사람이 직접 확인하지 않았습니다(PROGRESS.md 11-20). 로컬에서 쓰려면 `TOSS_CLIENT_KEY` · `TOSS_SECRET_KEY`를 설정해야 합니다.
 - 후원 승인 응답이 늦거나 끊기면 화면에 "결제 결과를 확인하고 있습니다"(504)가 뜨고, 승인된 결제는 1분 주기 정리 작업이 토스 조회로 반영합니다(최대 약 2분).
-- 녹화 행은 `egress_ended` 웹훅으로만 끝납니다. 웹훅이 유실되거나 녹화 행 저장 전에 도착하면 `RECORDING`으로 남아 종료된 방송에 "녹화 영상을 만드는 중"이 계속 보일 수 있습니다(정리 작업 없음).
-- 프론트엔드는 lint · build만 CI에서 돌고 단위 테스트(댓글 병합 리듀서 등)가 없습니다.
+- 녹화 종료 웹훅을 놓친 녹화는 정리 작업이 6시간 뒤부터(10분 주기) LiveKit 조회로 끝냅니다. 그 사이에는 "녹화 영상을 만드는 중"으로 보입니다. LiveKit이 끝난 녹화 정보를 보관하는 기간은 확인하지 않았고, 정보가 없으면 파일이 있어도 `FAILED`가 됩니다.
+- 프론트 단위 테스트는 순수 로직(리듀서 · 유틸)만 다룹니다. 컴포넌트 · 화면 동작은 실서비스가 필요한 E2E로만 확인하며 CI에서는 돌지 않습니다.
 - 시연 영상 링크가 아직 없습니다(위 표의 TODO).
 
 ## 오픈소스 및 출처

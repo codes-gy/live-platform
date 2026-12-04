@@ -277,10 +277,16 @@
   - 확인: 백엔드 `./gradlew test` 149개 통과(eclipse-temurin:25-jdk 컨테이너 + Testcontainers), 프론트 `npm run lint` · `npm run build` 통과
   - 못 한 것: 녹화 행 RECORDING 고착 정리, 프론트 단위 테스트(테스트 도구 추가 필요)
 
+- [x] (12-05) **3차 개선(브랜치 `improve/phase3`, 2차 PR #78 위에 쌓음, 사용자 결정 2건)**
+  - 멈춘 녹화 정리: `RecordingReconcileScheduler`(10분, `app.recording.stale-after` 기본 6h)가 오래된 `RECORDING` 녹화를 LiveKit `ListEgress`로 조회 → 끝났으면 웹훅과 같은 규칙으로 READY · FAILED, 없으면 FAILED, 진행 중이면 유지. 조회는 트랜잭션 밖, 반영은 행 잠금 뒤 재확인(서버 여러 대 · 웹훅과 겹쳐도 1회). `LiveKitRecorder.findEgress` 추가, `RecordingReconcileTest` 9개(빈 스텁에서 6개 실패 확인). 실제 LiveKit 호출 없음
+  - 프론트 Vitest: `vitest@^4.1.12`(5는 `@types/node ^20`과 peer 충돌), `npm test`, `vitest.config.mts`(node 환경 · `src/**/*.test.ts` · TZ=Asia/Seoul), `src/lib/*.test.ts` 41개(댓글 리듀서 · 시간/크기/경로 유틸), CI frontend 작업에 `npm test` 추가. E2E 그대로
+  - 문서: ADR 0008 · 0009, `docs/troubleshooting/recording-stuck-in-recording.md` · `frontend-no-unit-tests.md`, README 핵심 문제 표 · 테스트 수 · 한계, DESIGN 7.2 · 9절, ARCHITECTURE 패키지 · CI
+  - 확인: 백엔드 `./gradlew test` 158개 통과(30개 클래스, eclipse-temurin:25-jdk 컨테이너 + Testcontainers), 프론트 `npm run lint` · `npm test`(41개) · `npm run build` 통과, `node:24-slim`에서 `npm ci` + `npm test` 통과
+
 ## 현재 상태
 - (12-05) 기본 브랜치는 `main`. 운영은 Heroku(프론트 · 백엔드) + Neon PostgreSQL + LiveKit Cloud, README 기준 상시 운영. 도네이션(토스 테스트 키) · 녹화(R2) 모두 운영 배포됨(11-20)
-- (12-05) 열린 PR: #77(1차 문서) ← 2차 PR(`improve/phase2`, 이 브랜치). #72(후원 승인 트랜잭션 분리 · 로그인/SSE 요청 제한 · 운영 시간 문서)는 후원 부분이 2차 PR과 같은 커밋(d8e726a)을 담고 있어, 먼저 머지되는 쪽 기준으로 다른 쪽을 정리해야 함. #76(용어집 · ADR 0001~0005)의 ADR 0004는 2차 PR의 ADR 0007과 같은 결정
-- (12-05) 백엔드 테스트 149개(29개 클래스). 운영 반영 전: 2차 PR의 Flyway V9 · JWT 기동 검사는 머지 후 배포해야 운영에 적용됨
+- (12-05) 열린 PR: #77(1차 문서) ← #78(2차, `improve/phase2`) ← 3차 PR(`improve/phase3`, 이 브랜치). #72(후원 승인 트랜잭션 분리 · 로그인/SSE 요청 제한 · 운영 시간 문서)는 후원 부분이 2차 PR과 같은 커밋(d8e726a)을 담고 있어, 먼저 머지되는 쪽 기준으로 다른 쪽을 정리해야 함. #76(용어집 · ADR 0001~0005)의 ADR 0004는 2차 PR의 ADR 0007과 같은 결정
+- (12-05) 백엔드 테스트 158개(30개 클래스), 프론트 단위 테스트 41개(Vitest). 운영 반영 전: 2차 PR의 Flyway V9 · JWT 기동 검사, 3차 PR의 녹화 정리 작업은 머지 후 배포해야 운영에 적용됨
 - (11-14) **사용자 지시: Heroku에 직접 배포하지 말 것** — 배포 · `heroku config:set` 같은 운영 변경은 사용자가 실행. Claude는 배포 파일 · 절차서만 준비
 
 ### 이전 메모(11-11 ~ 11-15, 요약 · 12-05 압축)
@@ -292,11 +298,11 @@
 
 ## 다음 작업 (순서대로)
 1. 사용자: 시연 영상 업로드 → 링크를 README 시연 영상 칸(TODO)에 넣기
-2. PR 정리: #77 → 2차 PR 리뷰 · 머지, #72와 겹치는 후원 커밋 · #76 ADR 0004와 0007 중복 정리, 남은 #72 내용(로그인 · SSE 요청 제한) 반영 여부 결정
+2. PR 정리: #77 → #78 → 3차 PR 리뷰 · 머지, #72와 겹치는 후원 커밋 · #76 ADR 0004와 0007 중복 정리, 남은 #72 내용(로그인 · SSE 요청 제한) 반영 여부 결정
 3. 머지 후 운영 배포(사용자 실행): api 배포 시 Flyway V9 적용, 운영 `JWT_SECRET`이 무작위 값인지 확인(기본값이면 이제 기동 실패)
 4. 결제창에서 토스 테스트 결제 → 승인 → 적립 전체 흐름 사람이 직접 확인(미확인)
-5. 녹화 행이 `RECORDING`으로 남는 경우 정리(Egress 상태 조회 또는 종료 방송 기준 정리 작업)
-6. 프론트 단위 테스트 도구 도입(댓글 병합 리듀서 `commentsReducer`부터) · CI에 추가
+5. 운영 배포 뒤 확인: LiveKit Cloud가 끝난 Egress 정보를 얼마나 보관하는지(보관 기간이 6시간보다 짧으면 웹훅 놓친 녹화가 파일이 있어도 FAILED가 됨 → 기준 시간 조정)
+6. 필요하면 프론트 컴포넌트 테스트(jsdom · Testing Library) 추가 여부 결정
 7. GitHub Private vulnerability reporting 켜기(SECURITY.md 문구 함께 수정)
 
 ## 사용자 확인 필요

@@ -14,7 +14,7 @@
 | DB | PostgreSQL 18 | 방송 정보 영구 저장(재시작 후 조회). 스키마는 Flyway 마이그레이션으로 관리 |
 | 스트리밍 | **LiveKit Cloud** (WebRTC SFU) | 미디어 서버를 직접 운영하지 않고 1:N 저지연 송출을 얻는다. 서버는 토큰 발급 · 방 생성/삭제 · 웹훅만 담당 |
 | 테스트 | JUnit 5 · Testcontainers PostgreSQL · MockMvc · Playwright(E2E, `frontend/e2e`, 실행 중인 서버 대상 수동 실행) | 실제 DB로 통합 테스트, LiveKit은 가짜 클라이언트로 대체 |
-| CI | GitHub Actions | PR마다 백엔드 `./gradlew test` + 프론트 lint · build |
+| CI | GitHub Actions | PR마다 백엔드 `./gradlew test` + 프론트 lint · test(Vitest) · build |
 | 배포 | Heroku 컨테이너(프론트 · 백엔드 앱 2개, Basic 다이노) + **Neon PostgreSQL** (#9). 대안: Docker Compose 자체 호스팅 | HTTPS 자동(모바일 카메라 · 화면 공유는 보안 컨텍스트에서만 동작). DB를 앱 밖에 두어 앱을 다시 만들어도 데이터 유지. GitHub 학생 크레딧 사용 |
 
 ## 2. 시스템 구성도
@@ -125,10 +125,11 @@ com.gy.live
 │   └── toss/        TossPaymentsClient (인터페이스) ← HttpTossPaymentsClient (테스트는 Fake로 대체)
 ├── recording/       녹화 · 다시보기(#13, LiveKit Egress → Cloudflare R2)
 │   ├── Recording(RECORDING → READY/FAILED), RecordingController, RecordingService, RecordingRepository
+│   ├── RecordingReconcileScheduler   10분마다 6시간 넘은 RECORDING 녹화를 Egress 조회로 정리(ADR 0008)
 │   └── RecordingStorage (인터페이스) ← R2RecordingStorage (서명된 재생 주소)
 ├── livekit/         외부 시스템 경계(LiveKit)
 │   ├── LiveKitRoomClient (인터페이스) ← SdkLiveKitRoomClient (테스트는 Fake로 대체)
-│   ├── LiveKitRecorder (인터페이스) ← SdkLiveKitRecorder   Room Composite Egress 시작
+│   ├── LiveKitRecorder (인터페이스) ← SdkLiveKitRecorder   Room Composite Egress 시작 · 상태 조회(ListEgress)
 │   ├── LiveKitTokenIssuer     송출/시청 토큰과 권한(grant)
 │   ├── LiveKitWebhookVerifier 웹훅 서명 · 본문 해시 검증
 │   ├── RoomNames              방 · 참가자 이름 규칙
