@@ -8,16 +8,19 @@ import com.gy.live.global.web.PageResponse;
 import com.gy.live.livekit.LiveKitRecorder;
 import com.gy.live.livekit.RoomNames;
 import com.gy.live.recording.dto.RecordingResponse;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
+import java.util.Optional;
 import livekit.LivekitEgress.EgressInfo;
 import livekit.LivekitEgress.EgressStatus;
 import livekit.LivekitEgress.FileInfo;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.scheduling.TaskScheduler;
@@ -35,6 +38,8 @@ public class RecordingService {
 
 	private static final Logger log = LoggerFactory.getLogger(RecordingService.class);
 	static final int MAX_PAGE_SIZE = 50;
+	private static final int RECONCILE_BATCH = 50;
+	private static final String EGRESS_NOT_FOUND = "LiveKit에서 녹화 작업을 찾지 못했습니다(종료 알림 유실)";
 	private static final DateTimeFormatter KEY_TIME = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss").withZone(ZoneOffset.UTC);
 	private static final long NANOS_PER_MILLI = 1_000_000L;
 
@@ -86,19 +91,80 @@ public class RecordingService {
 	/** 웹훅 egress_ended: 파일이 올라갔으면 READY, 아니면 FAILED. 같은 알림이 반복돼도 결과가 같다. */
 	@Transactional
 	public void onEgressEnded(EgressInfo info) {
-		recordingRepository.findForUpdateByEgressId(info.getEgressId()).ifPresentOrElse(recording -> {
-			List<FileInfo> files = info.getFileResultsList();
-			if (info.getStatus() == EgressStatus.EGRESS_COMPLETE && !files.isEmpty()) {
-				FileInfo file = files.getFirst();
-				recording.complete(file.getFilename(), file.getDuration() / NANOS_PER_MILLI, file.getSize());
-				log.info("녹화 완료: recording={}, {}ms, {}bytes", recording.getId(), recording.getDurationMs(),
-						recording.getSizeBytes());
-			} else {
-				String error = info.getError().isBlank() ? info.getStatus().name() : info.getError();
-				recording.fail(error);
-				log.warn("녹화 실패: recording={}, {}", recording.getId(), error);
+		recordingRepository.findForUpdateByEgressId(info.getEgressId()).ifPresentOrElse(
+				recording -> applyEnded(recording, info),
+				() -> log.info("알 수 없는 녹화 종료 알림: egress={}", info.getEgressId()));
+	}
+
+	/**
+	 * egress_ended 웹훅을 못 받아(웹훅 유실 · 서버 재시작 · 야간 정지) 시작한 지 olderThan이 지났는데 RECORDING으로 남은
+	 * 녹화를 LiveKit Egress 상태 조회로 마무리한다. 끝났으면 웹훅과 같은 규칙으로 READY · FAILED, LiveKit에 작업이 없으면
+	 * FAILED, 아직 진행 중이면 그대로 둔다. LiveKit 조회는 트랜잭션 밖에서 하고, 반영은 행을 잠근 뒤 여전히 RECORDING일 때만
+	 * 하므로 서버가 여러 대이거나 웹훅과 겹쳐도 한 번만 바뀐다. LiveKit을 못 부르면 그 실행은 접는다. 마무리한 건수를 돌려준다.
+	 */
+	public int reconcileStale(Duration olderThan) {
+		if (!recorder.enabled()) {
+			return 0;
+		}
+		List<String> egressIds = recordingRepository.findRecordingEgressIds(Instant.now().minus(olderThan),
+				Limit.of(RECONCILE_BATCH));
+		int resolved = 0;
+		for (String egressId : egressIds) {
+			Optional<EgressInfo> found;
+			try {
+				found = recorder.findEgress(egressId);
+			} catch (RuntimeException e) {
+				log.warn("멈춘 녹화 정리 중단: LiveKit 조회 실패. 다음 주기에 다시", e);
+				return resolved;
 			}
-		}, () -> log.info("알 수 없는 녹화 종료 알림: egress={}", info.getEgressId()));
+			if (Boolean.TRUE.equals(tx.execute(status -> applyLookup(egressId, found)))) {
+				resolved++;
+			}
+		}
+		return resolved;
+	}
+
+	/** 조회 결과를 반영했으면 true. 이미 끝났거나(웹훅 · 다른 서버) LiveKit에서 아직 진행 중이면 false. */
+	private boolean applyLookup(String egressId, Optional<EgressInfo> found) {
+		Recording recording = recordingRepository.findForUpdateByEgressId(egressId).orElse(null);
+		if (recording == null || recording.getStatus() != RecordingStatus.RECORDING) {
+			return false;
+		}
+		if (found.isEmpty()) {
+			recording.fail(EGRESS_NOT_FOUND);
+			log.warn("멈춘 녹화를 실패로 정리: recording={}, LiveKit에 작업 없음", recording.getId());
+			return true;
+		}
+		EgressInfo info = found.get();
+		if (!isFinished(info.getStatus())) {
+			log.info("오래된 녹화가 아직 진행 중: recording={}, status={}", recording.getId(), info.getStatus());
+			return false;
+		}
+		log.info("종료 알림을 못 받은 녹화를 LiveKit 조회로 정리: recording={}", recording.getId());
+		applyEnded(recording, info);
+		return true;
+	}
+
+	private static boolean isFinished(EgressStatus status) {
+		return switch (status) {
+			case EGRESS_COMPLETE, EGRESS_FAILED, EGRESS_ABORTED, EGRESS_LIMIT_REACHED -> true;
+			default -> false;
+		};
+	}
+
+	/** 잠근 행에 끝난 녹화 작업의 결과를 반영한다(웹훅 · 정리 작업 공통). */
+	private void applyEnded(Recording recording, EgressInfo info) {
+		List<FileInfo> files = info.getFileResultsList();
+		if (info.getStatus() == EgressStatus.EGRESS_COMPLETE && !files.isEmpty()) {
+			FileInfo file = files.getFirst();
+			recording.complete(file.getFilename(), file.getDuration() / NANOS_PER_MILLI, file.getSize());
+			log.info("녹화 완료: recording={}, {}ms, {}bytes", recording.getId(), recording.getDurationMs(),
+					recording.getSizeBytes());
+		} else {
+			String error = info.getError().isBlank() ? info.getStatus().name() : info.getError();
+			recording.fail(error);
+			log.warn("녹화 실패: recording={}, {}", recording.getId(), error);
+		}
 	}
 
 	/** 누구나. 재생할 수 있는 녹화만 최신순. */
