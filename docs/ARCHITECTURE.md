@@ -121,7 +121,7 @@ com.gy.live
 │   ├── CommentEvent       커밋 뒤(AFTER_COMMIT) SSE로 전파
 │   └── CommentStreams     방송별 SseEmitter 구독 목록(메모리)
 ├── donation/        도네이션(#12, 토스페이먼츠 테스트 모드)
-│   ├── Donation(주문 겸 결과, PENDING → DONE), DonationController, DonationService, DonationRepository
+│   ├── Donation(주문 겸 결과, PENDING → CONFIRMING → DONE), DonationReconcileScheduler, DonationController, DonationService, DonationRepository
 │   └── toss/        TossPaymentsClient (인터페이스) ← HttpTossPaymentsClient (테스트는 Fake로 대체)
 ├── recording/       녹화 · 다시보기(#13, LiveKit Egress → Cloudflare R2)
 │   ├── Recording(RECORDING → READY/FAILED), RecordingController, RecordingService, RecordingRepository

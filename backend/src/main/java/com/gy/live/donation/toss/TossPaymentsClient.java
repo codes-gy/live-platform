@@ -6,8 +6,8 @@ import java.util.Optional;
 public interface TossPaymentsClient {
 
 	/**
-	 * 결제를 승인한다. 토스가 거절하면(4xx) {@link TossPaymentException} rejected=true,
-	 * 연결 실패 · 시간 초과 · 토스 서버 오류면 rejected=false(토스가 승인했는지 알 수 없다).
+	 * 결제를 승인한다. 토스가 거절하면(4xx, 409 · 429 제외) {@link TossPaymentException} rejected=true,
+	 * 연결 실패 · 시간 초과 · 토스 서버 오류 · 409(멱등 요청 처리 중) · 429면 rejected=false(토스가 승인했는지 알 수 없다).
 	 */
 	TossPayment confirm(String paymentKey, String orderId, long amount);
 
