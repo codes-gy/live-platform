@@ -11,6 +11,9 @@
 - [ ] 백엔드 테스트(`./gradlew test`)를 통과했다
 - [ ] 프론트 빌드(`npm run build`)를 통과했다
 - [ ] API를 추가 · 변경했으면 README의 기능 확인 절차를 고쳤다
+- [ ] 관련 문서(README · docs/ · PROGRESS.md)를 갱신했다
+- [ ] 새 환경변수가 있으면 `.env.example`에 추가했다
+- [ ] 비밀값(.env, 키, 토큰)이 커밋에 없다
 
 ## 참고 사항
 
