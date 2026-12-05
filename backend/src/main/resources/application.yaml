@@ -47,6 +47,8 @@ app:
   toss:
     client-key: ${TOSS_CLIENT_KEY:}
     secret-key: ${TOSS_SECRET_KEY:}
+    # 승인 결과를 모른 채 CONFIRMING으로 남은 후원을 토스 조회로 마무리하는 주기(DonationReconcileScheduler)
+    reconcile-interval: 1m
   # 녹화(LiveKit Egress → Cloudflare R2). 비어 있으면 녹화 없이 방송만 한다
   recording:
     r2-account-id: ${R2_ACCOUNT_ID:}

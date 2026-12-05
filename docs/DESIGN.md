@@ -49,10 +49,11 @@ erDiagram
         varchar order_id UK "64"
         integer amount "CHECK > 0"
         varchar message "100"
-        varchar status "CHECK PENDING|DONE"
+        varchar status "CHECK PENDING|CONFIRMING|DONE"
         varchar payment_key UK "200"
         timestamptz created_at
         timestamptz approved_at
+        timestamptz confirm_requested_at "V9, CONFIRMING일 때만"
     }
     recordings {
         bigserial id PK
@@ -349,7 +350,8 @@ sequenceDiagram
 - 금액 · 대상은 **서버에 저장한 주문**과 대조한다(클라이언트 값 불신).
 - 같은 승인 통지가 반복돼도 `payment_key` · `order_id` 유니크 제약과 주문 상태 확인으로 한 번만 적립한다.
 - 방송별 후원 내역 · 합계 조회 API, 상세 화면에 합계 표시.
-- 구현: 주문 · 결과를 `donations` 한 테이블(V7, `status` PENDING → DONE)에 둔다. 주문은 로그인 · 방송 중 · 자기 방송 아님 · 1천~100만 원. 승인은 주문 행을 `FOR UPDATE`로 잠그고, 이미 DONE이면 같은 `paymentKey`는 그대로 성공(토스 재호출 없음) · 다른 키는 409. 토스 승인 요청에 `Idempotency-Key: orderId`. API: `POST /api/broadcasts/{id}/donations/orders` · `POST /api/donations/confirm` · `GET /api/broadcasts/{id}/donations`(공개). 결제창 복귀 화면 `/donations/success` · `/donations/fail`
+- 구현: 주문 · 결과를 `donations` 한 테이블(V7, `status` PENDING → CONFIRMING → DONE, V9에서 CONFIRMING 추가)에 둔다. 주문은 로그인 · 방송 중 · 자기 방송 아님 · 1천~100만 원. 승인은 세 단계다: ① 주문 행을 `FOR UPDATE`로 잠그고 확인한 뒤 CONFIRMING(+`confirm_requested_at`)으로 표시하고 바로 커밋 ② 트랜잭션 밖에서 토스 승인 호출 ③ 다시 잠그고 결과 반영(DONE, 거절 · 응답 불일치면 PENDING으로 되돌림). 토스 호출(최대 35초)이 DB 커넥션 · 행 잠금을 붙잡지 않는다. 이미 DONE이면 같은 `paymentKey`는 그대로 성공(토스 재호출 없음) · 다른 키는 409. 승인 중(1분 안)에 같은 요청이 다시 오면 토스를 또 부르지 않고 504 `PAYMENT_PENDING`. 토스 승인 요청에 `Idempotency-Key: orderId`.
+- 결과를 모를 때(시간 초과 · 연결 끊김 · 서버 재시작 · 토스 5xx · 409 멱등 요청 처리 중 · 429): CONFIRMING으로 남기고 504 `PAYMENT_PENDING`. `DonationReconcileScheduler`(`app.toss.reconcile-interval`, 기본 1분)가 1분 넘게 CONFIRMING인 주문을 `GET /v1/payments/orders/{orderId}`로 조회해 DONE이면 적립, 결제 없음 · CANCELED · ABORTED · EXPIRED면 PENDING으로 되돌리고, 진행 중이거나 조회 실패면 다음 주기에 다시 본다. API: `POST /api/broadcasts/{id}/donations/orders` · `POST /api/donations/confirm` · `GET /api/broadcasts/{id}/donations`(공개). 결제창 복귀 화면 `/donations/success` · `/donations/fail`
 
 ### 7.2 녹화 · 다시보기 (#13, 구현됨)
 
@@ -404,4 +406,5 @@ sequenceDiagram
 - 세로 카메라 영상은 16:9 플레이어 안에 좌우 여백을 두고 표시된다.
 - 도네이션은 토스페이먼츠 **테스트 모드**다(실제 결제 없음). 운영에서 결제창 → 승인 → 적립 전체 흐름은 아직 사람이 직접 확인하지 않았다(PROGRESS.md 11-20).
 - 녹화는 LiveKit Cloud 무료 플랜 한도(월 60분) 안에서만 동작한다. 넘거나 R2 설정이 없으면 방송은 정상이고 녹화만 남지 않는다.
+- 녹화 행은 `egress_ended` 웹훅으로만 끝난다. 웹훅이 유실되거나 녹화 행 저장(시작 응답 뒤 별도 스레드) 전에 도착하면 `RECORDING`으로 남는다(정리 작업 없음).
 - 시청자 수는 LiveKit 방 정보 갱신 주기와 3초 폴링 때문에 몇 초 늦게 바뀐다. 목록 카드에는 없다(서버가 방마다 참가자 수를 물어야 함).
