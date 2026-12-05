@@ -2,6 +2,8 @@ package com.gy.live.donation.toss;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import com.gy.live.donation.toss.TossPaymentsClient.TossPaymentException;
 import com.gy.live.global.config.AppProperties;
@@ -39,8 +41,9 @@ class HttpTossPaymentsClientTest {
 			}
 		});
 		server.start();
-		AppProperties props = new AppProperties(null, null, null, null,
-				new AppProperties.Toss("test_ck_x", "test_sk_x"), null);
+		// 생성자 대신 목: AppProperties에 설정 묶음이 늘어도 이 테스트는 그대로 둔다
+		AppProperties props = mock(AppProperties.class);
+		when(props.toss()).thenReturn(new AppProperties.Toss("test_ck_x", "test_sk_x"));
 		client = new HttpTossPaymentsClient(props, "http://127.0.0.1:" + server.getAddress().getPort());
 	}
 

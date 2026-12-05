@@ -2,7 +2,7 @@
 
 - 상태: 채택
 - 날짜: 2026-12-05
-- 참고: 열린 PR #72(커밋 d8e726a)와 같은 설계이고, 열린 PR #76의 `docs/adr/0004-donation-confirm-outside-transaction-with-reconciler.md`와 같은 결정을 다룬다. 둘 중 먼저 머지된 쪽을 남기고 다른 하나는 지운다.
+- 참고: 열린 PR #72(커밋 d8e726a)와 같은 설계이고, 열린 PR #76의 [ADR 0004](0004-donation-confirm-outside-transaction-with-reconciler.md)와 같은 결정이다. 권장 merge 순서(#72 → #76 → #77 → #78 → #79, [MERGE_PLAN](../MERGE_PLAN.md))에서는 0004가 먼저 들어오고 `CLAUDE.md`가 0004를 가리키므로 **0004를 기준 결정으로 두고, 이 문서는 0004를 보완하는 기록**으로 남긴다(검토한 대안 · 정합성 테스트 · 409/429 처리). #76이 merge되지 않으면 이 문서가 기준이다.
 
 ## 맥락
 
@@ -33,3 +33,4 @@
 - 사용자는 504를 "확인 중"으로 본다(`DonationResult.tsx`). 승인된 결제는 최대 약 2분 뒤 후원 내역에 반영된다.
 - 토스 호출을 다시 트랜잭션 안으로 옮기는 "단순화"는 이 문제를 되살린다.
 - 검증: `DonationConfirmConsistencyTest` 3개, `DonationServiceTxTest` 4개, `DonationControllerTest`. 문제 해결 기록: [../troubleshooting/donation-confirm-holds-row-lock.md](../troubleshooting/donation-confirm-holds-row-lock.md)
+- (4차 리뷰, 12-05) 토스 4xx 중 409(`IDEMPOTENT_REQUEST_PROCESSING`, 같은 멱등 키 요청이 아직 처리 중) · 429는 거절이 아니라 결과 모름으로 본다. 거절로 보고 PENDING으로 되돌리면 토스가 뒤늦게 승인해도 정리 작업(CONFIRMING만 조회)이 다시 보지 않아 적립이 빠진다. 검증: `HttpTossPaymentsClientTest`(로컬 HTTP 서버로 400 거절 · 409 · 429 · 500 결과 모름 · 404 조회 없음).

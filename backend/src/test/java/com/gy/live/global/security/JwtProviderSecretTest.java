@@ -3,6 +3,8 @@ package com.gy.live.global.security;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import com.gy.live.global.config.AppProperties;
 import java.time.Duration;
@@ -17,8 +19,11 @@ class JwtProviderSecretTest {
 	static final String RANDOM = "q8Zr3mX0vT7bK2nW5yH9cL4pF6sD1gJ0aE8uR2iO";
 
 	private static AppProperties props(String secret, boolean cookieSecure) {
-		return new AppProperties(null, new AppProperties.Jwt(secret, Duration.ofHours(1)),
-				new AppProperties.Cookie(cookieSecure), null, null, null);
+		// 생성자 대신 목: AppProperties에 설정 묶음이 늘어도(열린 PR #72의 login · commentStream 등) 이 테스트는 그대로 둔다
+		AppProperties props = mock(AppProperties.class);
+		when(props.jwt()).thenReturn(new AppProperties.Jwt(secret, Duration.ofHours(1)));
+		when(props.cookie()).thenReturn(new AppProperties.Cookie(cookieSecure));
+		return props;
 	}
 
 	@Test
