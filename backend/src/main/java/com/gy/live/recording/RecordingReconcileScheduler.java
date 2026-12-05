@@ -16,7 +16,7 @@ class RecordingReconcileScheduler {
 	private final Duration staleAfter;
 
 	RecordingReconcileScheduler(RecordingService recordingService,
-			@Value("${app.recording.stale-after:6h}") Duration staleAfter) {
+			@Value("${app.recording.stale-after:4h}") Duration staleAfter) {
 		this.recordingService = recordingService;
 		this.staleAfter = staleAfter;
 	}

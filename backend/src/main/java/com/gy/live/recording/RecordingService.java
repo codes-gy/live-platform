@@ -152,10 +152,16 @@ public class RecordingService {
 		};
 	}
 
-	/** 잠근 행에 끝난 녹화 작업의 결과를 반영한다(웹훅 · 정리 작업 공통). */
+	/**
+	 * 잠근 행에 끝난 녹화 작업의 결과를 반영한다(웹훅 · 정리 작업 공통).
+	 * LIMIT_REACHED도 파일이 올라갔으면 READY다: LiveKit Cloud 문서(Quotas and limits → Egress time limits)에 따르면
+	 * 시간 한도에 닿아 끝나도 녹화 데이터는 출력 대상(R2)에 그대로 보낸다.
+	 */
 	private void applyEnded(Recording recording, EgressInfo info) {
 		List<FileInfo> files = info.getFileResultsList();
-		if (info.getStatus() == EgressStatus.EGRESS_COMPLETE && !files.isEmpty()) {
+		boolean uploaded = info.getStatus() == EgressStatus.EGRESS_COMPLETE
+				|| info.getStatus() == EgressStatus.EGRESS_LIMIT_REACHED;
+		if (uploaded && !files.isEmpty()) {
 			FileInfo file = files.getFirst();
 			recording.complete(file.getFilename(), file.getDuration() / NANOS_PER_MILLI, file.getSize());
 			log.info("녹화 완료: recording={}, {}ms, {}bytes", recording.getId(), recording.getDurationMs(),
