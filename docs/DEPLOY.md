@@ -24,6 +24,8 @@
 | `CORS_ALLOWED_ORIGINS` | 프론트 주소. Next rewrite가 브라우저의 `Origin`을 그대로 넘기므로 필요하다 |
 | `LIVEKIT_URL` · `LIVEKIT_API_KEY` · `LIVEKIT_API_SECRET` | LiveKit Cloud 키. 없으면 송출 · 시청 API가 503 `LIVEKIT_NOT_CONFIGURED` |
 | `JAVA_TOOL_OPTIONS` · `SERVER_TOMCAT_THREADS_MAX` | 512MB 다이노용 메모리 설정 |
+| `METRICS_TOKEN` (선택) | 운영 지표 `/actuator/prometheus`를 긁을 Bearer 토큰(무작위 값). 없으면 지표 주소는 닫힘(ADR 0011) |
+| `LOGGING_STRUCTURED_FORMAT_CONSOLE` (선택) | `ecs`면 JSON 로그 |
 
 - `DB_URL`이 있으면 `docker-entrypoint.sh`는 Heroku 애드온용 `DATABASE_URL` 변환을 건너뛴다.
 - LiveKit 키는 `scripts/heroku-livekit-config.sh`로 루트 `.env`에서 읽어 넣을 수 있다(값은 출력하지 않는다).

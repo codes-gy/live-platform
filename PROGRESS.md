@@ -283,10 +283,19 @@
   - 문서: ADR 0008 · 0009, `docs/troubleshooting/recording-stuck-in-recording.md` · `frontend-no-unit-tests.md`, README 핵심 문제 표 · 테스트 수 · 한계, DESIGN 7.2 · 9절, ARCHITECTURE 패키지 · CI
   - 확인: 백엔드 `./gradlew test` 158개 통과(30개 클래스, eclipse-temurin:25-jdk 컨테이너 + Testcontainers), 프론트 `npm run lint` · `npm test`(41개) · `npm run build` 통과, `node:24-slim`에서 `npm ci` + `npm test` 통과
 
+- [x] (12-05) **4차: 독립 리뷰 · CI · merge 준비 · 남은 과제(브랜치 `improve/phase4`, 3차 PR #79 위에 쌓음)**
+  - 리뷰 수정(각 PR 브랜치에 새 커밋, 위로 merge): #78 토스 409 · 429를 거절이 아닌 결과 모름으로(`HttpTossPaymentsClientTest` 6개, 수정 전 2개 실패), DESIGN ERD · ARCHITECTURE를 V9에 맞춤, 새 테스트를 `AppProperties` 목으로 바꿔 #72와 합쳐도 컴파일되게, ADR 0007을 #76 ADR 0004 보완 기록으로 정리. #77에 CI `pull_request` 대상 제한 제거(쌓인 PR에서도 CI 실행 확인) · `docs/MERGE_PLAN.md`
+  - merge 준비: `main` ← #72 ← #76 ← #77 ← #78 ← #79 시험 merge(로컬 임시 브랜치) → 문서 2개 · 코드 4개 · DESIGN 충돌, 해결 후 백엔드 175개 통과. #73 · #74 · #75는 충돌 없음
+  - 녹화 정리 기준: LiveKit Cloud 문서(파일 녹화 3시간 한도, `LIMIT_REACHED`여도 파일 업로드) · 오픈소스 서버 소스(끝난 Egress 24시간 보관) 확인 → `stale-after` 6h → 4h, `LIMIT_REACHED` + 파일 → READY. ADR 0010
+  - 관측성: Actuator Prometheus(`live_broadcasts_live` · `live_viewers` · `donation_confirm_failures_total{reason}`, `METRICS_TOKEN` Bearer만), `LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs` JSON 로그 + key-value. ADR 0011
+  - E2E CI: `docker-compose.e2e.yml`(PostgreSQL · LiveKit `--dev` · 백엔드 · 프론트 · Playwright 1.56.1), CI `e2e` 작업. 로컬 Docker 4개 통과(31.4초). ADR 0012
+  - 보안 자동화: `.github/dependabot.yml`(#73과 같은 내용), CodeQL(java-kotlin · javascript-typescript · actions). GitHub 설정: secret scanning · push protection은 이미 켜져 있었고, Private vulnerability reporting을 켬(SECURITY.md 갱신)
+  - 확인: 백엔드 `./gradlew test` 171개(eclipse-temurin:25-jdk + Testcontainers), 새 테스트는 수정 전 코드에서 6개 실패 확인
+
 ## 현재 상태
 - (12-05) 기본 브랜치는 `main`. 운영은 Heroku(프론트 · 백엔드) + Neon PostgreSQL + LiveKit Cloud, README 기준 상시 운영. 도네이션(토스 테스트 키) · 녹화(R2) 모두 운영 배포됨(11-20)
-- (12-05) 열린 PR: #77(1차 문서) ← #78(2차, `improve/phase2`) ← 3차 PR(`improve/phase3`, 이 브랜치). #72(후원 승인 트랜잭션 분리 · 로그인/SSE 요청 제한 · 운영 시간 문서)는 후원 부분이 2차 PR과 같은 커밋(d8e726a)을 담고 있어, 먼저 머지되는 쪽 기준으로 다른 쪽을 정리해야 함. #76(용어집 · ADR 0001~0005)의 ADR 0004는 2차 PR의 ADR 0007과 같은 결정
-- (12-05) 백엔드 테스트 158개(30개 클래스), 프론트 단위 테스트 41개(Vitest). 운영 반영 전: 2차 PR의 Flyway V9 · JWT 기동 검사, 3차 PR의 녹화 정리 작업은 머지 후 배포해야 운영에 적용됨
+- (12-05) 열린 PR: #77 ← #78 ← #79 ← 4차 PR(`improve/phase4`, 이 브랜치). 겹치는 #72 · #76과의 merge 순서 · 충돌 해결은 [`docs/MERGE_PLAN.md`](docs/MERGE_PLAN.md)(권장: #72 → #76 → #77 → #78 → #79 → 4차)
+- (12-05) 백엔드 테스트 171개, 프론트 단위 테스트 41개(Vitest), E2E 4개(CI에서 로컬 LiveKit). 운영 반영 전: Flyway V9 · JWT 기동 검사 · 녹화 정리 · 지표는 머지 후 배포해야 운영에 적용됨
 - (11-14) **사용자 지시: Heroku에 직접 배포하지 말 것** — 배포 · `heroku config:set` 같은 운영 변경은 사용자가 실행. Claude는 배포 파일 · 절차서만 준비
 
 ### 이전 메모(11-11 ~ 11-15, 요약 · 12-05 압축)
@@ -298,12 +307,13 @@
 
 ## 다음 작업 (순서대로)
 1. 사용자: 시연 영상 업로드 → 링크를 README 시연 영상 칸(TODO)에 넣기
-2. PR 정리: #77 → #78 → 3차 PR 리뷰 · 머지, #72와 겹치는 후원 커밋 · #76 ADR 0004와 0007 중복 정리, 남은 #72 내용(로그인 · SSE 요청 제한) 반영 여부 결정
-3. 머지 후 운영 배포(사용자 실행): api 배포 시 Flyway V9 적용, 운영 `JWT_SECRET`이 무작위 값인지 확인(기본값이면 이제 기동 실패)
+2. PR 정리: `docs/MERGE_PLAN.md` 순서(#72 → #76 → #77 → #78 → #79 → 4차)로 머지, 합친 뒤 SECURITY.md · DESIGN 9절의 "요청 제한 없음" 문장 고치기
+3. 머지 후 운영 배포(사용자 실행): api 배포 시 Flyway V9 적용, 운영 `JWT_SECRET`이 무작위 값인지 확인(기본값이면 이제 기동 실패), 지표를 쓰려면 `METRICS_TOKEN` 설정
 4. 결제창에서 토스 테스트 결제 → 승인 → 적립 전체 흐름 사람이 직접 확인(미확인)
-5. 운영 배포 뒤 확인: LiveKit Cloud가 끝난 Egress 정보를 얼마나 보관하는지(보관 기간이 6시간보다 짧으면 웹훅 놓친 녹화가 파일이 있어도 FAILED가 됨 → 기준 시간 조정)
+5. LiveKit Cloud `ListEgress`가 끝난 Egress를 돌려주는지 확인(문서는 "포함하지 않는다"). 안 돌려주면 정리 작업이 "없음"일 때 R2에 파일이 있는지(HEAD) 보고 READY로 두는 보완 필요(ADR 0010)
 6. 필요하면 프론트 컴포넌트 테스트(jsdom · Testing Library) 추가 여부 결정
-7. GitHub Private vulnerability reporting 켜기(SECURITY.md 문구 함께 수정)
+7. ~~GitHub Private vulnerability reporting 켜기~~ 12-05 켬
+8. Dependabot 경고 1건(frontend `minimatch`, medium)은 열린 PR #74 · #75가 고침 → 머지
 
 ## 사용자 확인 필요
 - (11-05, 11-11 설치 확인됨) **pstack 플러그인** 사용 요청: `michael-denyer/pstack-claude`(MIT, v0.9.129, Cursor pstack의 Claude Code 이식). `/plugin` 명령은 Claude가 실행할 수 없어 사용자가 직접 설치 → 새 세션부터 `/poteto-mode`로 작업 라우팅. SessionStart · PreToolUse 훅이 모든 프로젝트에 적용됨. 설치되면 #6부터 pstack 흐름(poteto-mode)으로 진행하되 이 문서의 4단계 규칙 · 이슈/PR 흐름은 유지
