@@ -1,0 +1,46 @@
+name: CodeQL
+
+# 코드 정적 보안 분석. PR마다, 그리고 기본 브랜치를 주 1회(월요일 03:00 KST) 검사한다.
+# 결과는 저장소 Security 탭 → Code scanning에 올라간다. 배포 작업은 없다.
+on:
+  pull_request:
+  push:
+    branches: [develop, main]
+  schedule:
+    - cron: "0 18 * * 0" # 일요일 18:00 UTC = 월요일 03:00 KST
+
+permissions:
+  contents: read
+
+concurrency:
+  group: codeql-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: Analyze (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Java는 빌드 없이 소스로 분석한다(build-mode: none). Gradle 빌드(JDK 25)를 CodeQL 안에서 다시 돌리지 않는다
+          - language: java-kotlin
+            build-mode: none
+          - language: javascript-typescript
+            build-mode: none
+          - language: actions
+            build-mode: none
+    steps:
+      - uses: actions/checkout@v4
+      - uses: github/codeql-action/init@v4
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+      - uses: github/codeql-action/analyze@v4
+        with:
+          category: "/language:${{ matrix.language }}"
