@@ -3,7 +3,7 @@
 도메인 모델, 방송 상태, 권한, API, 주요 흐름과 결정 이유를 정리한다.
 시스템 구성과 코드 구조는 [`ARCHITECTURE.md`](ARCHITECTURE.md)를 본다.
 
-- 기준: 2026-11-19, 브랜치 `main`. **(미구현)** 은 설계만 있고 구현하지 않은 선택 기능
+- 기준: 2026-12-04, 브랜치 `main`. 선택 기능(댓글 · 도네이션 #12 · 녹화 #13)은 모두 구현되어 `main`에 반영됐다
 
 ## 1. 데이터 모델
 
@@ -12,6 +12,9 @@ erDiagram
     users ||--o{ broadcasts : "소유"
     users ||--o{ comments : "작성"
     broadcasts ||--o{ comments : "포함 (ON DELETE CASCADE)"
+    broadcasts ||--o{ donations : "후원 (ON DELETE CASCADE)"
+    users ||--o{ donations : "후원자"
+    broadcasts ||--o{ recordings : "녹화 (ON DELETE CASCADE)"
 
     users {
         bigserial id PK
@@ -39,7 +42,33 @@ erDiagram
         timestamptz created_at
         timestamptz updated_at
     }
+    donations {
+        bigserial id PK
+        bigint broadcast_id FK
+        bigint donor_id FK
+        varchar order_id UK "64"
+        integer amount "CHECK > 0"
+        varchar message "100"
+        varchar status "CHECK PENDING|DONE"
+        varchar payment_key UK "200"
+        timestamptz created_at
+        timestamptz approved_at
+    }
+    recordings {
+        bigserial id PK
+        bigint broadcast_id FK
+        varchar egress_id UK "100, 시작 실패 시 null"
+        varchar status "CHECK RECORDING|READY|FAILED"
+        varchar object_key "300, R2 위치"
+        bigint duration_ms
+        bigint size_bytes
+        varchar error_message "300"
+        timestamptz created_at
+        timestamptz ended_at
+    }
 ```
+
+썸네일(`broadcast_thumbnails`, V4 · V5)과 프로필 사진(`user_avatars`, V6) 테이블은 그림에서 뺐다. 도네이션 · 녹화 테이블은 V7 · V8.
 
 인덱스: `broadcasts(status, created_at desc)` 목록 필터, `broadcasts(owner_id, created_at desc)` 내 방송, `comments(broadcast_id, id desc)` 댓글 커서.
 
@@ -120,7 +149,7 @@ stateDiagram-v2
 | `POST /api/broadcasts/{id}/publisher-token` | 소유자 | LIVE 재접속용 송출 토큰 |
 | `POST /api/broadcasts/{id}/end` | 소유자 | LIVE→ENDED, 방 삭제(멱등) |
 | `POST /api/broadcasts/{id}/viewer-token` | 공개 | LIVE만, 받기 전용 토큰 |
-| `POST /api/livekit/webhook` | LiveKit 서명 | room_finished · participant_left |
+| `POST /api/livekit/webhook` | LiveKit 서명 | room_finished · participant_left · egress_ended(녹화 완료) |
 | `GET /api/broadcasts/{id}/comments?before=&size=` | 공개 | 최신순 커서 `{items, hasNext, nextBefore}` |
 | `GET /api/broadcasts/{id}/comments/stream` | 공개 | SSE: `comment` · `comment-updated` · `comment-deleted` · `ended` |
 | `PUT /api/broadcasts/{id}/thumbnail` | 소유자 · 방송 중 | 송출 화면 JPEG(300KB 이하). 스튜디오가 30초마다 올리고 방송마다 마지막 1장만 둔다 |
@@ -130,6 +159,12 @@ stateDiagram-v2
 | `GET /api/users/{id}/avatar` | 공개 | 프로필 이미지(`image/jpeg`). 사용자 · 방송 소유자 응답의 `avatarUpdatedAt`을 버전으로 붙여 부른다 |
 | `POST /api/broadcasts/{id}/comments` | 로그인 | LIVE만 |
 | `PATCH` · `DELETE /api/broadcasts/{id}/comments/{cid}` | 작성자(삭제는 + 방송 소유자) | |
+| `POST /api/broadcasts/{id}/donations/orders` | 로그인 · 남의 LIVE 방송 | 후원 주문(1천~100만 원) → orderId · clientKey (7.1절) |
+| `POST /api/donations/confirm` | 주문자 | 토스 승인 · 금액 대조 후 적립(같은 승인 반복 시 1회만) |
+| `GET /api/broadcasts/{id}/donations` | 공개 | 후원 합계 · 건수 · 최근 내역 |
+| `GET /api/recordings` | 공개 | READY 녹화 최신순 (7.2절) |
+| `GET /api/recordings/{id}` | 공개 | 녹화 상세, READY면 서명된 `playbackUrl` |
+| `GET /api/broadcasts/{id}/recordings` | 공개 | 방송별 녹화 |
 
 라이브 응답 `LiveAccessResponse{serverUrl, roomName, identity, token, broadcast}`. 상세 명세는 실행 후 Swagger(`/swagger-ui/index.html`).
 
@@ -367,5 +402,6 @@ sequenceDiagram
 - 로그아웃은 쿠키만 지운다. 무상태 JWT라 이미 복사된 토큰은 만료(12시간)까지 유효하다.
 - 시스템 소리는 브라우저 · OS 제약(Windows Chrome/Edge만)을 따른다.
 - 세로 카메라 영상은 16:9 플레이어 안에 좌우 여백을 두고 표시된다.
-- 선택 기능 중 녹화는 구현하지 않았다(7.2절은 설계만).
+- 도네이션은 토스페이먼츠 **테스트 모드**다(실제 결제 없음). 운영에서 결제창 → 승인 → 적립 전체 흐름은 아직 사람이 직접 확인하지 않았다(PROGRESS.md 11-20).
+- 녹화는 LiveKit Cloud 무료 플랜 한도(월 60분) 안에서만 동작한다. 넘거나 R2 설정이 없으면 방송은 정상이고 녹화만 남지 않는다.
 - 시청자 수는 LiveKit 방 정보 갱신 주기와 3초 폴링 때문에 몇 초 늦게 바뀐다. 목록 카드에는 없다(서버가 방마다 참가자 수를 물어야 함).

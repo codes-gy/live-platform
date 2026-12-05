@@ -1,8 +1,9 @@
 name: CI
 
 on:
+  # 대상 브랜치를 제한하지 않는다: 쌓인 PR(base가 improve/* 같은 작업 브랜치)에서도 검사가 돈다.
+  # 이 워크플로에는 배포 작업이 없다(배포는 scripts/deploy-heroku.sh 수동 실행).
   pull_request:
-    branches: [develop, main]
   push:
     branches: [develop, main]
 

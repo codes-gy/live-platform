@@ -2,15 +2,34 @@
 
 [![CI](https://github.com/codes-gy/live-platform/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/codes-gy/live-platform/actions/workflows/ci.yml)
 
+> PC 화면 공유 · 휴대폰 카메라 라이브를 다른 기기에서 로그인 없이 시청하는 서비스를 Heroku에 상시 운영하고, 권한 · 방송 상태 전이 · 웹훅 · 중복 결제 승인을 백엔드 통합 테스트 131개로 검증합니다.
+
 PC 화면 공유나 휴대폰 카메라로 라이브 방송을 송출하고, 다른 기기에서 로그인 없이 실시간으로 시청하는 웹 서비스입니다.
+
+<!-- TODO: 시연 영상 링크 추가 (영상은 촬영했지만 업로드 링크가 아직 없음, 아래 표 "시연 영상" 칸) -->
 
 | | |
 |---|---|
 | 서비스 주소 | **https://onair-live-web-28fc2f0d1715.herokuapp.com** |
 | API 문서 | [Swagger UI](https://onair-live-api-daf462a2a9af.herokuapp.com/swagger-ui/index.html) (운영 백엔드) |
 | 운영 | 상시 운영(Heroku + Neon PostgreSQL). 오래 접속이 없었다면 첫 요청이 1~2초 늦을 수 있습니다(DB 대기 해제) |
-| 시연 영상 | _(링크 추가 예정)_ — 1분 28초: PC 브라우저 탭(유튜브) 송출 → 다른 브라우저 비로그인 시청 → 실시간 댓글 → 종료 → 권한 거절 → 휴대폰 카메라 송출 → PC 시청 → 종료. 운영 주소에서 자동 녹화했으며 휴대폰 장면은 휴대폰 화면 크기 에뮬레이션, 영상에는 소리가 없습니다 |
+| 시연 영상 | **TODO: 링크 없음(업로드 대기)** — 촬영한 영상 내용, 1분 28초: PC 브라우저 탭(유튜브) 송출 → 다른 브라우저 비로그인 시청 → 실시간 댓글 → 종료 → 권한 거절 → 휴대폰 카메라 송출 → PC 시청 → 종료. 운영 주소에서 자동 녹화했으며 휴대폰 장면은 휴대폰 화면 크기 에뮬레이션, 영상에는 소리가 없습니다 |
 | 테스트 계정 | 아래 [테스트 계정](#테스트-계정) 참고 |
+
+## 맡은 부분
+
+공모전 개인 출전작으로 기획 · 백엔드(Spring) · 프론트엔드(Next.js) · 배포(Heroku · Neon · LiveKit Cloud)를 모두 맡았습니다. 개발에 AI 도구(Claude Code)를 활용했습니다.
+
+## 핵심 문제와 해결
+
+결정 이유는 [`docs/DESIGN.md`](docs/DESIGN.md) 8절 "주요 결정과 이유"에 표로 모아 두었습니다(별도 ADR 파일은 아직 없음).
+
+| 문제 | 해결 (설계 근거) | 결과 (검증) |
+|---|---|---|
+| 화면 버튼만 숨기면 다른 사용자가 API · LiveKit으로 직접 송출 · 수정할 수 있음 | 소유자 확인을 `BroadcastService.findOwned` 한 곳에 모으고, 송출 토큰은 소유자 + LIVE일 때만 발급, 시청 토큰은 받기 전용 ([DESIGN 3.2절](docs/DESIGN.md#32-인가-규칙-서버에서-검증)) | 비로그인 · 소유자 · 다른 사용자별 허용/거절을 `BroadcastControllerTest` · `BroadcastLiveControllerTest` · `CommentControllerTest`로 검증 |
+| 종료 버튼을 눌러도 이미 연결된 송출 · 시청이 계속될 수 있음 | 종료 시 LiveKit 방을 삭제해 모든 연결을 강제로 끊음 ([DESIGN 5.3절](docs/DESIGN.md#53-종료와-송출-중단)) | 운영 주소 브라우저 E2E(`frontend/e2e/live.spec.ts`)에서 송출 → 시청 → 종료 확인(11-17, PROGRESS.md) |
+| 방송자가 탭을 닫거나 웹훅이 유실되면 방송이 영원히 LIVE로 남음 | 30초 이탈 유예 + 1분마다 LIVE 방송을 LiveKit과 대조, 모든 종료 경로를 비관적 잠금 아래 `endLocked()` 하나로 ([DESIGN 5.4절](docs/DESIGN.md#54-비정상-종료-정리-탭-닫기--네트워크-끊김)) | `LiveReconcileTest` · `LiveKitWebhookControllerTest` |
+| 같은 결제 승인 통지가 반복되면 후원이 두 번 적립될 수 있음 | 주문 행 `FOR UPDATE` 잠금 + `order_id` · `payment_key` 유니크 + 토스 `Idempotency-Key` ([DESIGN 7.1절](docs/DESIGN.md#71-도네이션-12-토스페이먼츠-테스트-모드-구현됨)) | `DonationControllerTest`: 같은 승인 반복 시 1회 적립 · 토스 1회 호출 |
 
 ## 주요 기능
 
@@ -22,6 +41,7 @@ PC 화면 공유나 휴대폰 카메라로 라이브 방송을 송출하고, 다
 | 방송 관리 | 등록 · 수정 · 삭제, 상태 `방송 전 → 방송 중 → 종료`, 종료 시 송출 연결 즉시 끊김, 새로고침해도 30초 안에 "방송 재개" |
 | 인증 · 인가 | 회원가입 · 로그인 · 로그아웃(JWT HttpOnly 쿠키), 프로필 사진(내 방송 화면), 수정 · 삭제 · 송출 제어는 서버가 소유자 확인 |
 | 댓글 (선택) | 방송별 실시간 댓글(SSE), 작성자만 수정, 작성자 · 방송자가 삭제 |
+| 도네이션 (선택) | 방송 중인 다른 사람의 방송에 후원(1천~100만 원 · 메시지), 토스페이먼츠 **테스트 모드** 결제창, 방송별 후원 합계 · 최근 내역 |
 | 녹화 · 다시보기 (선택) | 방송을 자동 녹화(LiveKit Egress → Cloudflare R2), 헤더의 **다시보기** 목록 · 재생, 종료된 방송 상세의 다시보기 버튼 |
 
 ## 테스트 계정
@@ -92,15 +112,18 @@ PC 화면 공유나 휴대폰 카메라로 라이브 방송을 송출하고, 다
 | 모바일 송출 | iOS Safari 15+ · Android Chrome | HTTPS 필수 |
 | 시청 | 최신 데스크톱 · 모바일 브라우저 | 자동 재생이 막히면 "소리 켜기" 버튼 |
 
-## 기술 스택
+## 기술 스택과 고른 이유
 
-| 영역 | 사용 기술 |
-|---|---|
-| Backend | Java 25, Spring Boot 4.1, Spring Security(JWT HttpOnly 쿠키), Spring Data JPA, PostgreSQL 18, Flyway, springdoc(Swagger) |
-| Frontend | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4 |
-| Streaming | LiveKit (WebRTC SFU) — `livekit-client`, `@livekit/components-react`, `livekit-server` Java SDK |
-| Test | JUnit 5, Testcontainers(PostgreSQL), MockMvc — 114개 |
-| Infra | Heroku(컨테이너), Neon(PostgreSQL), LiveKit Cloud, GitHub Actions(CI) |
+| 영역 | 사용 기술 | 고른 이유 |
+|---|---|---|
+| Backend | Java 25, Spring Boot 4.1, Spring Security(JWT HttpOnly 쿠키), Spring Data JPA, PostgreSQL 18, Flyway, springdoc(Swagger) | 인증 · 인가 · 방송 상태 관리 · LiveKit 제어를 한 서버에 모음. HttpOnly 쿠키라 XSS로 토큰을 읽을 수 없음 |
+| Frontend | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4 | `/api` rewrites로 백엔드와 같은 출처를 만들어 쿠키 인증 · CORS를 단순하게 유지 |
+| Streaming | LiveKit (WebRTC SFU) — `livekit-client`, `@livekit/components-react`, `livekit-server` Java SDK | 미디어 서버를 직접 운영하지 않고 저지연 1:N 송출, 화면 공유 소리 · 모바일 브라우저 지원이 SDK에 있음. P2P는 시청자 수 한계, RTMP/HLS는 지연이 수 초 |
+| Payment · Storage | 토스페이먼츠(테스트 모드), Cloudflare R2 | 선택 기능(도네이션 · 녹화). R2는 S3 호환이라 서명 주소로 비공개 재생 |
+| Test | JUnit 5, Testcontainers(PostgreSQL), MockMvc — 131개, Playwright(E2E 4개) | 실제 PostgreSQL로 통합 테스트, LiveKit · 토스 · R2는 가짜 구현으로 대체 |
+| Infra | Heroku(컨테이너), Neon(PostgreSQL), LiveKit Cloud, GitHub Actions(CI) | HTTPS 자동(카메라 · 화면 공유는 보안 컨텍스트 필요), DB를 앱 밖에 두어 앱을 다시 만들어도 데이터 유지 |
+
+자세한 비교는 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) 1절과 [`docs/DESIGN.md`](docs/DESIGN.md) 8절을 참고하세요.
 
 ## 구조
 
@@ -125,6 +148,7 @@ flowchart LR
 - [`docs/DESIGN.md`](docs/DESIGN.md) — ERD, 상태 머신, 인가 표, API 목록, 시퀀스, 결정 이유, 알려진 한계
 - [`docs/DEPLOY.md`](docs/DEPLOY.md) — 운영 배포 절차 · 배포 후 확인 · 되돌리기
 - [`docs/REQUIREMENTS.md`](docs/REQUIREMENTS.md) — 공모전 요구사항 항목별 구현 상태
+- [`SECURITY.md`](SECURITY.md) — 취약점 신고 방법 · 보안 설계 요약
 
 API 명세는 [운영 Swagger](https://onair-live-api-daf462a2a9af.herokuapp.com/swagger-ui/index.html) 또는 로컬 백엔드 실행 후 `http://localhost:8080/swagger-ui/index.html`에서 볼 수 있습니다.
 
@@ -145,6 +169,8 @@ cp .env.example .env    # 값 설명은 파일 안 주석 참고
 | `COOKIE_SECURE` | HTTPS에서만 쿠키 전송 | 로컬 `false`, 운영 `true` |
 | `CORS_ALLOWED_ORIGINS` | 허용할 프론트 주소 | `http://localhost:3000` |
 | `LIVEKIT_URL` · `LIVEKIT_API_KEY` · `LIVEKIT_API_SECRET` | LiveKit 서버 | 아래 둘 중 하나 |
+| `TOSS_CLIENT_KEY` · `TOSS_SECRET_KEY` | 도네이션(토스페이먼츠 테스트 키, 선택) | 비어 있으면 후원 API가 503 |
+| `R2_ACCOUNT_ID` · `R2_ACCESS_KEY_ID` · `R2_SECRET_ACCESS_KEY` · `R2_BUCKET` | 녹화 저장소(Cloudflare R2, 선택) | 비어 있으면 녹화 없이 방송만 |
 | `BACKEND_URL` | 프론트 `/api` 요청을 넘길 주소(빌드 시 읽음) | `http://localhost:8080` |
 
 LiveKit은 둘 중 하나를 고릅니다.
@@ -166,18 +192,19 @@ npm run dev                                # http://localhost:3000
 
 `localhost`는 HTTPS가 아니어도 화면 공유 · 카메라를 쓸 수 있어 PC 송출까지 로컬에서 확인할 수 있습니다. 휴대폰 실기기 송출은 HTTPS가 필요하므로 배포 주소를 사용하세요.
 
-### 3. 테스트
+## 테스트 실행 방법
+
 ```bash
-(cd backend && ./gradlew test)                 # 114개, Testcontainers가 PostgreSQL을 띄움 → Docker 실행 필요
+(cd backend && ./gradlew test)                 # 131개, Testcontainers가 PostgreSQL을 띄움 → Docker 실행 필요
 (cd frontend && npm run lint && npm run build)
 (cd frontend && E2E_BASE_URL=http://localhost:3000 npm run e2e)   # 브라우저 E2E (실행 중인 서버 필요, frontend/e2e/README.md)
 ```
 
-백엔드 테스트는 비로그인 · 소유자 · 다른 사용자별 허용/거절, 상태 전이, 웹훅 서명 위조 · 중복, 방송자 이탈 유예, 주기 정리, 댓글 권한 · SSE를 검증합니다. LiveKit 호출은 테스트용 가짜 구현(`FakeLiveKitRoomClient`)으로 대체합니다. PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 같은 검사를 실행합니다.
+백엔드 테스트는 비로그인 · 소유자 · 다른 사용자별 허용/거절, 상태 전이, 웹훅 서명 위조 · 중복, 방송자 이탈 유예, 주기 정리, 댓글 권한 · SSE, 도네이션 승인 · 중복 적립 방지, 녹화 상태 · 재생 주소를 검증합니다. LiveKit · 토스 · R2 호출은 테스트용 가짜 구현(`FakeLiveKitRoomClient` · `FakeLiveKitRecorder` · `FakeTossPaymentsClient` · `FakeRecordingStorage`)으로 대체합니다. PR마다 GitHub Actions(`.github/workflows/ci.yml`)가 같은 검사를 실행합니다.
 
 브라우저 E2E(`frontend/e2e`, Playwright)는 가짜 카메라 · 마이크로 실제 송출 → 비로그인 시청(영상 · 소리) → 댓글 실시간 수신 → 종료와, 비로그인 · 다른 사용자 권한 거절을 확인합니다. 운영 주소에서 4개 모두 통과했습니다(11-17).
 
-### 운영 배포
+## 운영 배포
 ```bash
 scripts/deploy-heroku.sh [api|web|all]     # Heroku (docker · heroku CLI 로그인 필요)
 scripts/self-host.sh up                    # 대안: 한 대에서 DB까지 Docker Compose로 + HTTPS 공개
@@ -199,7 +226,8 @@ scripts/self-host.sh up                    # 대안: 한 대에서 DB까지 Dock
 - 시청자 수는 3초 간격으로 갱신되어 몇 초 늦을 수 있습니다.
 - 세로 카메라 영상은 16:9 플레이어 안에 좌우 여백을 두고 표시됩니다.
 - 녹화는 LiveKit Cloud 무료 플랜 한도(월 60분) 안에서 동작합니다. 한도를 넘거나 R2 설정이 없으면 방송은 정상이고 다시보기만 만들어지지 않습니다.
-- 도네이션은 토스페이먼츠 **테스트 모드**입니다(실제 결제 없음). 운영에 쓰려면 `TOSS_CLIENT_KEY` · `TOSS_SECRET_KEY`를 설정해야 합니다.
+- 도네이션은 토스페이먼츠 **테스트 모드**입니다(실제 결제 없음). 운영 서비스에는 테스트 키가 설정되어 있지만, 결제창에서 테스트 결제 → 승인 → 적립까지 전체 흐름은 아직 사람이 직접 확인하지 않았습니다(PROGRESS.md 11-20). 로컬에서 쓰려면 `TOSS_CLIENT_KEY` · `TOSS_SECRET_KEY`를 설정해야 합니다.
+- 시연 영상 링크가 아직 없습니다(위 표의 TODO).
 
 ## 오픈소스 및 출처
 - [LiveKit](https://github.com/livekit/livekit) (Apache-2.0) — 미디어 서버(LiveKit Cloud · 로컬 `livekit/livekit-server` 이미지)
