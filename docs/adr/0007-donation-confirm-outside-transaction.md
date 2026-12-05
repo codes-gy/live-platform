@@ -2,7 +2,7 @@
 
 - 상태: 채택
 - 날짜: 2026-12-05
-- 참고: 열린 PR #72(커밋 d8e726a)와 같은 설계이고, 열린 PR #76의 `docs/adr/0004-donation-confirm-outside-transaction-with-reconciler.md`와 같은 결정을 다룬다. 둘 중 먼저 머지된 쪽을 남기고 다른 하나는 지운다.
+- 참고: 열린 PR #72(커밋 d8e726a)와 같은 설계이고, 열린 PR #76의 [ADR 0004](0004-donation-confirm-outside-transaction-with-reconciler.md)와 같은 결정이다. 권장 merge 순서(#72 → #76 → #77 → #78 → #79, [MERGE_PLAN](../MERGE_PLAN.md))에서는 0004가 먼저 들어오고 `CLAUDE.md`가 0004를 가리키므로 **0004를 기준 결정으로 두고, 이 문서는 0004를 보완하는 기록**으로 남긴다(검토한 대안 · 정합성 테스트 · 409/429 처리). #76이 merge되지 않으면 이 문서가 기준이다.
 
 ## 맥락
 
