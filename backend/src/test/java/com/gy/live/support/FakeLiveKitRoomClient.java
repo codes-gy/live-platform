@@ -57,4 +57,13 @@ public class FakeLiveKitRoomClient implements LiveKitRoomClient {
 		}
 		return participants.contains(roomName + "/" + identity);
 	}
+
+	@Override
+	public List<String> participantIdentities(String roomName) {
+		if (failHasParticipant) {
+			throw new LiveKitException("가짜 실패");
+		}
+		String prefix = roomName + "/";
+		return participants.stream().filter(p -> p.startsWith(prefix)).map(p -> p.substring(prefix.length())).toList();
+	}
 }

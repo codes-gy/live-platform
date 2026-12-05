@@ -5,6 +5,7 @@ import com.gy.live.broadcast.dto.LiveAccessResponse;
 import com.gy.live.global.config.AppProperties;
 import com.gy.live.global.error.BusinessException;
 import com.gy.live.global.error.ErrorCode;
+import com.gy.live.global.metrics.LiveMetrics;
 import com.gy.live.global.security.LoginUser;
 import com.gy.live.livekit.LiveKitException;
 import com.gy.live.livekit.LiveKitRoomClient;
@@ -14,7 +15,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -45,12 +45,13 @@ public class BroadcastLiveService {
 	private final TaskScheduler scheduler;
 	private final Duration broadcasterGrace;
 	private final ApplicationEventPublisher events;
+	private final LiveMetrics metrics;
 	private final Set<Long> recheckPending = ConcurrentHashMap.newKeySet();
 
 	public BroadcastLiveService(BroadcastService broadcastService, BroadcastRepository broadcastRepository,
 			LiveKitRoomClient roomClient, LiveKitTokenIssuer tokenIssuer, TransactionTemplate tx,
 			@Qualifier("liveTaskScheduler") TaskScheduler scheduler, AppProperties properties,
-			ApplicationEventPublisher events) {
+			ApplicationEventPublisher events, LiveMetrics metrics) {
 		this.broadcastService = broadcastService;
 		this.broadcastRepository = broadcastRepository;
 		this.roomClient = roomClient;
@@ -59,6 +60,7 @@ public class BroadcastLiveService {
 		this.scheduler = scheduler;
 		this.broadcasterGrace = properties.livekit().broadcasterGrace();
 		this.events = events;
+		this.metrics = metrics;
 	}
 
 	/** 소유자만. READY → LIVE로 바꾸고 송출 토큰을 준다. */
@@ -98,7 +100,7 @@ public class BroadcastLiveService {
 			found.checkLive();
 			return BroadcastResponse.from(found);
 		});
-		String identity = "viewer-" + UUID.randomUUID();
+		String identity = RoomNames.newViewerIdentity();
 		String name = userOrNull == null ? GUEST_NAME : userOrNull.nickname();
 		String roomName = RoomNames.of(broadcastId);
 		return new LiveAccessResponse(tokenIssuer.serverUrl(), roomName, identity,
@@ -143,17 +145,23 @@ public class BroadcastLiveService {
 	 */
 	public void reconcileLive() {
 		Instant startedBefore = Instant.now().minus(broadcasterGrace);
+		long viewers = 0;
 		for (LiveBroadcastRef live : broadcastRepository.findLiveStartedBefore(startedBefore)) {
+			List<String> participants;
 			try {
-				if (roomClient.hasParticipant(RoomNames.of(live.id()), RoomNames.broadcasterIdentity(live.ownerId()))) {
-					continue;
-				}
+				participants = roomClient.participantIdentities(RoomNames.of(live.id()));
 			} catch (RuntimeException e) {
+				// 지표도 갱신하지 않는다: 일부 방만 센 값(틀린 0 포함)을 남기지 않는다
 				log.warn("LIVE 방송 정리 중단: LiveKit 확인 실패", e);
 				return;
 			}
+			viewers += participants.stream().filter(RoomNames::isViewer).count();
+			if (participants.contains(RoomNames.broadcasterIdentity(live.ownerId()))) {
+				continue;
+			}
 			scheduleRecheck(live);
 		}
+		metrics.recordLive(broadcastRepository.countByStatus(BroadcastStatus.LIVE), viewers);
 	}
 
 	private void scheduleRecheck(LiveBroadcastRef live) {
@@ -196,7 +204,8 @@ public class BroadcastLiveService {
 				})
 				.orElse(false));
 		if (Boolean.TRUE.equals(ended)) {
-			log.info("방송 자동 종료: broadcast={}, 이유={}", broadcastId, reason);
+			log.atInfo().setMessage("방송 자동 종료").addKeyValue("broadcastId", broadcastId)
+					.addKeyValue("reason", reason).log();
 		}
 		return Boolean.TRUE.equals(ended);
 	}

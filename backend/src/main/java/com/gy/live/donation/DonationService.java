@@ -13,6 +13,7 @@ import com.gy.live.donation.toss.TossPaymentsClient.TossPaymentException;
 import com.gy.live.global.config.AppProperties;
 import com.gy.live.global.error.BusinessException;
 import com.gy.live.global.error.ErrorCode;
+import com.gy.live.global.metrics.LiveMetrics;
 import com.gy.live.user.User;
 import com.gy.live.user.UserRepository;
 import java.time.Duration;
@@ -21,6 +22,7 @@ import java.util.List;
 import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Limit;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -45,6 +47,8 @@ public class DonationService {
 	private final TossPaymentsClient toss;
 	private final AppProperties.Toss tossProps;
 	private final TransactionTemplate tx;
+	/** 운영 지표. 스프링이 넣어 주고, 직접 만든 서비스(단위 테스트)는 내보내지 않는 기본값을 쓴다 */
+	private LiveMetrics metrics = LiveMetrics.noop();
 
 	public DonationService(DonationRepository donationRepository, BroadcastRepository broadcastRepository,
 			UserRepository userRepository, TossPaymentsClient toss, AppProperties props, TransactionTemplate tx) {
@@ -54,6 +58,11 @@ public class DonationService {
 		this.toss = toss;
 		this.tossProps = props.toss();
 		this.tx = tx;
+	}
+
+	@Autowired
+	void setMetrics(LiveMetrics metrics) {
+		this.metrics = metrics;
 	}
 
 	/** 로그인 사용자, 방송 중인 남의 방송에만. 금액 · 대상은 여기서 저장한 값만 믿는다. */
@@ -101,19 +110,25 @@ public class DonationService {
 			paid = toss.confirm(request.paymentKey(), request.orderId(), start.amount());
 		} catch (TossPaymentException e) {
 			if (e.rejected()) {
+				metrics.donationConfirmFailed(LiveMetrics.REJECTED);
 				tx.executeWithoutResult(status -> revertIfConfirming(request.orderId()));
 				throw new BusinessException(ErrorCode.PAYMENT_REJECTED);
 			}
-			log.warn("토스 승인 결과를 모름. 정리 작업이 조회로 마무리한다 orderId={}: {}", request.orderId(), e.getMessage());
+			metrics.donationConfirmFailed(LiveMetrics.UNKNOWN);
+			log.atWarn().setMessage("토스 승인 결과를 모름. 정리 작업이 조회로 마무리한다")
+					.addKeyValue("orderId", request.orderId()).addKeyValue("error", e.getMessage()).log();
 			throw new BusinessException(ErrorCode.PAYMENT_PENDING);
 		} catch (RuntimeException e) {
-			log.warn("토스 승인 중 예외. 정리 작업이 조회로 마무리한다 orderId={}", request.orderId(), e);
+			metrics.donationConfirmFailed(LiveMetrics.UNKNOWN);
+			log.atWarn().setMessage("토스 승인 중 예외. 정리 작업이 조회로 마무리한다")
+					.addKeyValue("orderId", request.orderId()).setCause(e).log();
 			throw new BusinessException(ErrorCode.PAYMENT_PENDING);
 		}
 
 		// 3) 결과 반영
 		DonationResponse approved = tx.execute(status -> applyConfirmResult(request.orderId(), paid));
 		if (approved == null) {
+			metrics.donationConfirmFailed(LiveMetrics.MISMATCH);
 			throw new BusinessException(ErrorCode.PAYMENT_REJECTED);
 		}
 		return approved;
