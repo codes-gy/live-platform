@@ -50,4 +50,6 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
       - run: npm run lint
+      # 리듀서 · 유틸 단위 테스트(Vitest). 실서비스가 필요한 E2E(Playwright)는 CI에서 돌리지 않는다
+      - run: npm test
       - run: npm run build

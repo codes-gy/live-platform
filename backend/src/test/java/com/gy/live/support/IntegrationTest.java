@@ -21,7 +21,9 @@ import org.springframework.context.annotation.Import;
 		"app.toss.client-key=test_ck_fake",
 		"app.toss.secret-key=test_sk_fake",
 		// 후원 정리 작업도 테스트에서는 reconcileConfirming()을 직접 불러 확인한다
-		"app.toss.reconcile-interval=1h"
+		"app.toss.reconcile-interval=1h",
+		// 멈춘 녹화 정리도 테스트에서는 reconcileStale()을 직접 불러 확인한다
+		"app.recording.reconcile-interval=1h"
 })
 @AutoConfigureMockMvc
 @Import({TestcontainersConfig.class, FakeLiveKitConfig.class})

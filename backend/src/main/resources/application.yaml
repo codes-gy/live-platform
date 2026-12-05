@@ -56,3 +56,6 @@ app:
     r2-secret-access-key: ${R2_SECRET_ACCESS_KEY:}
     r2-bucket: ${R2_BUCKET:}
     playback-ttl: 2h
+    # 시작한 지 이 시간이 지났는데 RECORDING인 녹화를 LiveKit Egress 상태 조회로 정리한다(RecordingReconcileScheduler, 환경변수 APP_RECORDING_STALE_AFTER로 바꿀 수 있다)
+    stale-after: 6h
+    reconcile-interval: 10m

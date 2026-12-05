@@ -1,5 +1,8 @@
 package com.gy.live.livekit;
 
+import java.util.Optional;
+import livekit.LivekitEgress.EgressInfo;
+
 /** LiveKit Egress로 방 전체(화면 · 소리)를 MP4로 녹화해 저장소(R2)에 올린다. 테스트에서는 가짜로 바꾼다. */
 public interface LiveKitRecorder {
 
@@ -13,4 +16,11 @@ public interface LiveKitRecorder {
 	 * @return LiveKit egress ID. 실패하면 {@link LiveKitException}
 	 */
 	String startRoomRecording(String roomName, String objectKey);
+
+	/**
+	 * 녹화 작업의 현재 상태를 LiveKit에 조회한다(egress_ended 웹훅을 못 받은 녹화 정리용).
+	 *
+	 * @return LiveKit에 없으면 empty. 조회 자체가 실패하면 {@link LiveKitException}
+	 */
+	Optional<EgressInfo> findEgress(String egressId);
 }
