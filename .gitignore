@@ -6,3 +6,4 @@
 *.iml
 .vscode/
 !.env.prod.example
+e2e-results/

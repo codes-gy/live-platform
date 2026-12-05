@@ -381,8 +381,8 @@ sequenceDiagram
 - `recordings(broadcast_id, egress_id UNIQUE, status, object_key, duration_ms, size_bytes, error_message, created_at, ended_at)`(V8). `egress_ended`는 `egress_id`로 행을 잠그고 처리하며, 같은 알림이 반복돼도 결과가 같다.
 - 버킷은 **비공개**다. 상세 API가 요청마다 AWS SigV4 쿼리 서명으로 2시간짜리 GET 주소를 만든다(`R2RecordingStorage`, AWS SDK 없이 표준 라이브러리로 계산, 실제 R2로 확인).
 - API(모두 공개): `GET /api/recordings`(READY만 최신순), `GET /api/recordings/{id}`(READY면 `playbackUrl`), `GET /api/broadcasts/{id}/recordings`. 화면: `/recordings` 목록, `/recordings/[id]` 재생, 종료된 방송 상세의 "다시보기" 버튼, 헤더 메뉴.
-- 멈춘 녹화 정리([ADR 0008](adr/0008-reconcile-stale-recordings-by-egress-lookup.md)): 웹훅을 놓치면 행이 `RECORDING`에 남으므로 `RecordingReconcileScheduler`가 10분(`app.recording.reconcile-interval`)마다 시작한 지 6시간(`app.recording.stale-after`) 넘은 `RECORDING` 행을 최대 50건 골라 LiveKit `ListEgress`로 상태를 조회한다. 끝났으면 웹훅과 같은 규칙으로 READY · FAILED, LiveKit에 없으면 FAILED, 진행 중이면 그대로. 조회는 트랜잭션 밖, 반영은 행 잠금 뒤 여전히 `RECORDING`일 때만 해서 서버 여러 대 · 웹훅과 겹쳐도 한 번만 바뀐다. 조회 실패 시 그 실행은 접는다.
-- 한도: LiveKit Cloud 무료 플랜은 녹화가 월 60분이다. 넘으면 Egress가 `EGRESS_LIMIT_REACHED` 등으로 끝나고 녹화는 `FAILED`가 된다.
+- 멈춘 녹화 정리([ADR 0008](adr/0008-reconcile-stale-recordings-by-egress-lookup.md)): 웹훅을 놓치면 행이 `RECORDING`에 남으므로 `RecordingReconcileScheduler`가 10분(`app.recording.reconcile-interval`)마다 시작한 지 4시간(`app.recording.stale-after`, [ADR 0010](adr/0010-recording-stale-after-from-egress-limits.md): LiveKit Cloud 파일 녹화 시간 한도 3시간 + 여유 1시간) 넘은 `RECORDING` 행을 최대 50건 골라 LiveKit `ListEgress`로 상태를 조회한다. 끝났으면 웹훅과 같은 규칙으로 READY · FAILED, LiveKit에 없으면 FAILED, 진행 중이면 그대로. 조회는 트랜잭션 밖, 반영은 행 잠금 뒤 여전히 `RECORDING`일 때만 해서 서버 여러 대 · 웹훅과 겹쳐도 한 번만 바뀐다. 조회 실패 시 그 실행은 접는다.
+- 한도: LiveKit Cloud 무료 플랜은 녹화가 월 60분이고, 파일 녹화 한 건은 최대 3시간이다. 시간 한도에 닿아 `EGRESS_LIMIT_REACHED`로 끝나도 LiveKit 문서상 녹화 데이터는 R2에 올라가므로, 파일 결과가 있으면 `READY`, 없으면 `FAILED`다(ADR 0010).
 
 ## 8. 주요 결정과 이유
 
@@ -407,5 +407,5 @@ sequenceDiagram
 - 세로 카메라 영상은 16:9 플레이어 안에 좌우 여백을 두고 표시된다.
 - 도네이션은 토스페이먼츠 **테스트 모드**다(실제 결제 없음). 운영에서 결제창 → 승인 → 적립 전체 흐름은 아직 사람이 직접 확인하지 않았다(PROGRESS.md 11-20).
 - 녹화는 LiveKit Cloud 무료 플랜 한도(월 60분) 안에서만 동작한다. 넘거나 R2 설정이 없으면 방송은 정상이고 녹화만 남지 않는다.
-- 녹화 종료 웹훅이 유실되거나 녹화 행 저장(시작 응답 뒤 별도 스레드) 전에 도착하면 6시간 뒤 정리 작업(7.2절)이 끝낼 때까지 `RECORDING`으로 보인다. LiveKit의 끝난 Egress 정보 보관 기간은 확인 필요(없으면 FAILED).
+- 녹화 종료 웹훅이 유실되거나 녹화 행 저장(시작 응답 뒤 별도 스레드) 전에 도착하면 4시간 뒤 정리 작업(7.2절)이 끝낼 때까지 `RECORDING`으로 보인다. 오픈소스 LiveKit 서버는 끝난 Egress 정보를 24시간 보관하지만, LiveKit Cloud의 `ListEgress`가 끝난 Egress를 돌려주는지는 미확인(문서는 "포함하지 않는다"). 돌려주지 않으면 파일이 있어도 FAILED(ADR 0010).
 - 시청자 수는 LiveKit 방 정보 갱신 주기와 3초 폴링 때문에 몇 초 늦게 바뀐다. 목록 카드에는 없다(서버가 방마다 참가자 수를 물어야 함).

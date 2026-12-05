@@ -1,6 +1,6 @@
 # 0008. 6시간 넘게 RECORDING인 녹화는 LiveKit Egress 상태를 조회해 완료 · 실패로 정리한다
 
-- 상태: 채택
+- 상태: 채택 (기준 시간 기본값과 `LIMIT_REACHED` 규칙은 [ADR 0010](0010-recording-stale-after-from-egress-limits.md)에서 바꿈)
 - 날짜: 2026-12-05
 
 ## 맥락
@@ -40,6 +40,6 @@
 
 - 웹훅을 놓친 녹화도 최대 "기준 시간 + 주기"(기본 6시간 10분) 안에 실제 결과대로 끝난다. 파일이 올라간 녹화는 `READY`가 되어 다시보기에 나온다.
 - 6시간보다 긴 방송은 Egress가 아직 `ACTIVE`라 그대로 두므로 녹화 중인 행을 실패로 만들지 않는다.
-- `EGRESS_LIMIT_REACHED`는 웹훅과 같은 규칙이라 파일이 있어도 `FAILED`다(기존 동작 유지, DESIGN 7.2절).
-- LiveKit이 끝난 Egress 정보를 얼마나 보관하는지는 확인하지 않았다(확인 필요). 보관 기간이 지나 "없음"으로 오면 파일이 있어도 `FAILED`가 된다.
+- `EGRESS_LIMIT_REACHED`는 웹훅과 같은 규칙이라 파일이 있어도 `FAILED`다(기존 동작 유지, DESIGN 7.2절). → ADR 0010에서 파일이 있으면 `READY`로 바꿨다.
+- LiveKit이 끝난 Egress 정보를 얼마나 보관하는지는 확인하지 않았다(확인 필요). → ADR 0010에 문서 · 소스 확인 결과(오픈소스 서버 24시간, Cloud는 미확인)와 기본값 4h 근거를 적었다. 보관 기간이 지나 "없음"으로 오면 파일이 있어도 `FAILED`가 된다.
 - 검증: `RecordingReconcileTest` 9개(LiveKit은 `FakeLiveKitRecorder`, 실제 호출 없음). 문제 해결 기록: [../troubleshooting/recording-stuck-in-recording.md](../troubleshooting/recording-stuck-in-recording.md)

@@ -7,6 +7,7 @@ public final class RoomNames {
 
 	private static final String ROOM_PREFIX = "broadcast-";
 	private static final String BROADCASTER_PREFIX = "broadcaster-";
+	private static final String VIEWER_PREFIX = "viewer-";
 
 	private RoomNames() {
 	}
@@ -33,5 +34,14 @@ public final class RoomNames {
 
 	public static boolean isBroadcaster(String identity) {
 		return identity != null && identity.startsWith(BROADCASTER_PREFIX);
+	}
+
+	/** 시청자는 접속마다 새 이름(viewer-{uuid})을 받는다. */
+	public static String newViewerIdentity() {
+		return VIEWER_PREFIX + java.util.UUID.randomUUID();
+	}
+
+	public static boolean isViewer(String identity) {
+		return identity != null && identity.startsWith(VIEWER_PREFIX);
 	}
 }

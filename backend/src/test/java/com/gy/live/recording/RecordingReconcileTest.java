@@ -24,6 +24,7 @@ import livekit.LivekitEgress.FileInfo;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /**
@@ -116,6 +117,35 @@ class RecordingReconcileTest {
 		Recording after = reload(recording);
 		assertThat(after.getStatus()).isEqualTo(RecordingStatus.FAILED);
 		assertThat(after.getErrorMessage()).isEqualTo("upload failed");
+	}
+
+	@Test
+	void 시간_한도로_끝났어도_파일이_올라갔으면_READY로_바꾼다() {
+		// LiveKit Cloud 문서: 시간 한도에 닿으면 LIMIT_REACHED로 끝나지만 녹화 데이터는 출력 대상에 그대로 보낸다
+		Recording recording = stale();
+		recorder.putEgress(egress(recording, EgressStatus.EGRESS_LIMIT_REACHED, "", "recordings/limit.mp4"));
+
+		recordingService.reconcileStale(STALE_AFTER);
+
+		Recording after = reload(recording);
+		assertThat(after.getStatus()).isEqualTo(RecordingStatus.READY);
+		assertThat(after.getObjectKey()).isEqualTo("recordings/limit.mp4");
+	}
+
+	@Test
+	void 시간_한도로_끝났는데_파일이_없으면_FAILED로_바꾼다() {
+		Recording recording = stale();
+		recorder.putEgress(egress(recording, EgressStatus.EGRESS_LIMIT_REACHED, "", null));
+
+		recordingService.reconcileStale(STALE_AFTER);
+
+		assertThat(reload(recording).getStatus()).isEqualTo(RecordingStatus.FAILED);
+	}
+
+	@Test
+	void 정리_기준_시간_기본값은_파일_녹화_시간_한도_3시간에_여유_1시간을_더한_4시간이다(
+			@Value("${app.recording.stale-after}") Duration configured) {
+		assertThat(configured).isEqualTo(Duration.ofHours(4));
 	}
 
 	@Test

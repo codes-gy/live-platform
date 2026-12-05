@@ -10,11 +10,10 @@
 ## 취약점 신고
 
 - **취약점 세부 내용(재현 방법, 공격 코드, 토큰 등)을 공개 이슈 · PR · 댓글에 쓰지 마세요.**
-- 제목을 `[SECURITY] 연락 요청`으로 하고 내용 없이 이슈를 열어 주시면, 비공개로 받을 방법을 안내합니다.
+- 저장소 **Security 탭 → Report a vulnerability**(GitHub Private vulnerability reporting, 2026-12-05 켬)로 비공개 신고해 주세요.
 - 운영 서비스를 대상으로 서비스 거부 · 대량 요청 · 다른 사용자 계정 접근을 시도하지 마세요. 확인은 로컬 실행(README "로컬 실행 방법")이나 테스트 계정으로 해 주세요.
 - 개인 프로젝트라 응답 기한을 보장하지는 못합니다. 확인되면 수정 PR에 신고 내용을 (원하시면 이름과 함께) 기록합니다.
 
-<!-- TODO: GitHub의 Private vulnerability reporting(Settings → Security)을 켜면 위 안내를 "Security 탭 → Report a vulnerability"로 바꾸기 -->
 
 ## 현재 보안 설계 요약
 
@@ -29,6 +28,8 @@
 | 웹훅 | LiveKit 웹훅은 서명 JWT와 본문 해시를 검증한 뒤에만 처리 |
 | 결제(테스트 모드) | 서버에 저장한 주문과 금액 · 주문자를 대조한 뒤 토스 승인, 주문 행 잠금 + `order_id` · `payment_key` 유니크로 중복 적립 방지 |
 | 녹화 파일 | 비공개 R2 버킷, 재생할 때만 서명된 주소(2시간) 발급 |
+| 운영 지표 | `/actuator/prometheus`는 로그인과 별개인 `METRICS_TOKEN` Bearer가 정확히 같을 때만 열림(비우면 닫힘, 로그인 사용자도 403) |
+| 자동 점검 | GitHub secret scanning · push protection, Dependabot(주 1회 버전 업데이트 · 보안 업데이트), CodeQL(java-kotlin · javascript-typescript · actions, PR과 주 1회) |
 | 비밀값 | `.env`는 커밋하지 않음(`.gitignore`). 예시는 `.env.example`, 운영 값은 Heroku 설정에만 둠 |
 
 ## 알려진 보안 한계

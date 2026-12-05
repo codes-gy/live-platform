@@ -24,9 +24,13 @@ management:
   endpoints:
     web:
       exposure:
-        include: health
+        # prometheus는 METRICS_TOKEN Bearer가 있을 때만 열린다(SecurityConfig). 토큰이 비면 아무도 못 본다
+        include: health,prometheus
 
 app:
+  # 지표 주소(/actuator/prometheus) 접근 토큰. Prometheus는 Authorization: Bearer <값>으로 긁는다. 비우면 닫힌다
+  metrics:
+    token: ${METRICS_TOKEN:}
   cors-allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:3000}
   jwt:
     secret: ${JWT_SECRET:local-dev-secret-change-me-local-dev-secret-change-me}
@@ -56,6 +60,7 @@ app:
     r2-secret-access-key: ${R2_SECRET_ACCESS_KEY:}
     r2-bucket: ${R2_BUCKET:}
     playback-ttl: 2h
-    # 시작한 지 이 시간이 지났는데 RECORDING인 녹화를 LiveKit Egress 상태 조회로 정리한다(RecordingReconcileScheduler, 환경변수 APP_RECORDING_STALE_AFTER로 바꿀 수 있다)
-    stale-after: 6h
+    # 시작한 지 이 시간이 지났는데 RECORDING인 녹화를 LiveKit Egress 상태 조회로 정리한다(RecordingReconcileScheduler, 환경변수 APP_RECORDING_STALE_AFTER로 바꿀 수 있다).
+    # LiveKit Cloud 파일 녹화는 최대 3시간(시간 한도)이라 그 뒤엔 끝나 있어야 하므로 3시간 + 업로드 · 웹훅 여유 1시간. 근거는 ADR 0010
+    stale-after: 4h
     reconcile-interval: 10m
