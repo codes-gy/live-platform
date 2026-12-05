@@ -33,3 +33,4 @@
 - 사용자는 504를 "확인 중"으로 본다(`DonationResult.tsx`). 승인된 결제는 최대 약 2분 뒤 후원 내역에 반영된다.
 - 토스 호출을 다시 트랜잭션 안으로 옮기는 "단순화"는 이 문제를 되살린다.
 - 검증: `DonationConfirmConsistencyTest` 3개, `DonationServiceTxTest` 4개, `DonationControllerTest`. 문제 해결 기록: [../troubleshooting/donation-confirm-holds-row-lock.md](../troubleshooting/donation-confirm-holds-row-lock.md)
+- (4차 리뷰, 12-05) 토스 4xx 중 409(`IDEMPOTENT_REQUEST_PROCESSING`, 같은 멱등 키 요청이 아직 처리 중) · 429는 거절이 아니라 결과 모름으로 본다. 거절로 보고 PENDING으로 되돌리면 토스가 뒤늦게 승인해도 정리 작업(CONFIRMING만 조회)이 다시 보지 않아 적립이 빠진다. 검증: `HttpTossPaymentsClientTest`(로컬 HTTP 서버로 400 거절 · 409 · 429 · 500 결과 모름 · 404 조회 없음).
