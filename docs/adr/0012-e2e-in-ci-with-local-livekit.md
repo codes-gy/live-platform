@@ -25,7 +25,7 @@
 
 ## 결과
 
-- 로컬(Windows 11, Docker Desktop) 실행: 4개 통과(Playwright 31.4초), 이미지 받기 · 빌드 포함 전체 8분 45초.
+- 로컬(Windows 11, Docker Desktop) 실행: 4개 통과(Playwright 31.4초), 이미지 받기 · 빌드 포함 전체 8분 45초. CI(PR #80, ubuntu-latest): 4개 통과(14.5초), 작업 전체 2분 31초.
 - 배포 Dockerfile을 그대로 빌드하므로 배포 이미지 빌드 실패도 PR에서 드러난다.
 - 운영 LiveKit Cloud와의 차이(TURN · 지역 · 웹훅)는 이 E2E가 확인하지 않는다. 로컬 LiveKit에는 웹훅 설정이 없어 웹훅 경로(room_finished 등)는 백엔드 통합 테스트로만 확인한다.
 - 문제 해결 기록: [../troubleshooting/e2e-not-in-ci.md](../troubleshooting/e2e-not-in-ci.md)

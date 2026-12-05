@@ -25,5 +25,6 @@
 | E2E를 돌리는 데 필요한 것 | LiveKit 키 + 띄워 둔 서버 + 사람 | Docker만 (`docker compose -f docker-compose.e2e.yml up --build ...`) |
 | PR에서 E2E 실행 | 안 함 | CI `e2e` 작업 |
 | 로컬 실행 결과 | — | 4개 통과(31.4초), 전체 8분 45초(이미지 받기 · 빌드 포함) |
+| CI 실행 결과(PR #80, ubuntu-latest) | — | 4개 통과(14.5초), 작업 전체 2분 31초 |
 
-측정 방법: Windows 11 호스트, Docker Desktop에서 위 명령을 실행하고 Playwright 출력(`4 passed (31.4s)`)과 `time` 결과를 적었다. CI 실행 결과는 4차 PR의 checks에서 확인한다.
+측정 방법: Windows 11 호스트, Docker Desktop에서 위 명령을 실행하고 Playwright 출력(`4 passed (31.4s)`)과 `time` 결과를 적었다. CI 수치는 PR #80의 `E2E (local LiveKit)` 작업 로그(`4 passed (14.5s)`)와 작업 시작 · 종료 시각에서 가져왔다.

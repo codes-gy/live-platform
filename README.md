@@ -36,7 +36,7 @@ PC 화면 공유나 휴대폰 카메라로 라이브 방송을 송출하고, 다
 | 프론트 댓글 합치기 리듀서 등 순수 로직을 확인할 자동 테스트가 없음 | Vitest(노드 환경)로 리듀서 · 유틸 단위 테스트, CI에 `npm test` 추가 ([ADR 0009](docs/adr/0009-frontend-unit-tests-with-vitest.md)) | 41개 통과, 리듀서를 일부러 깨면 2개 실패 ([기록](docs/troubleshooting/frontend-no-unit-tests.md)) |
 | 3시간 시간 한도로 끝난 녹화(`LIMIT_REACHED`)는 파일이 올라가도 실패 처리 | LiveKit 문서대로 파일 결과가 있으면 `READY` ([ADR 0010](docs/adr/0010-recording-stale-after-from-egress-limits.md)) | `RecordingReconcileTest` 3개 추가, 수정 전 2개 실패 ([기록](docs/troubleshooting/recording-limit-reached-and-stale-after.md)) |
 | 방송 · 시청자 수, 후원 승인 실패를 운영 중에 볼 방법이 없음 | Actuator Prometheus 지표(`METRICS_TOKEN` Bearer로만 열림) + JSON(ECS) 구조화 로그 ([ADR 0011](docs/adr/0011-prometheus-metrics-and-structured-logs.md)) | `ObservabilityTest` 4개(수정 전 4개 실패), 로컬 LiveKit으로 띄운 서버에서 `live_broadcasts_live 1.0` · JSON 로그 확인 ([기록](docs/troubleshooting/no-runtime-metrics.md)) |
-| 브라우저 E2E가 LiveKit 키 · 띄워 둔 서버가 필요해 CI에서 안 돎 | 로컬 LiveKit(`--dev`) · 백엔드 · 프론트 · Playwright 컨테이너 구성 + CI `e2e` 작업 ([ADR 0012](docs/adr/0012-e2e-in-ci-with-local-livekit.md)) | 로컬 Docker에서 4개 통과(31.4초) ([기록](docs/troubleshooting/e2e-not-in-ci.md)) |
+| 브라우저 E2E가 LiveKit 키 · 띄워 둔 서버가 필요해 CI에서 안 돎 | 로컬 LiveKit(`--dev`) · 백엔드 · 프론트 · Playwright 컨테이너 구성 + CI `e2e` 작업 ([ADR 0012](docs/adr/0012-e2e-in-ci-with-local-livekit.md)) | 로컬 Docker 4개 통과(31.4초), CI 4개 통과(14.5초) ([기록](docs/troubleshooting/e2e-not-in-ci.md)) |
 | 자체 호스팅 compose로 띄우면 후원 503 · 녹화 꺼짐 | `docker-compose.prod.yml`에 `TOSS_*` · `R2_*` 선택 전달 | `docker compose config`로 전달 확인 ([기록](docs/troubleshooting/self-host-compose-missing-env.md)) |
 
 ## 주요 기능
