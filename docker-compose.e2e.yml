@@ -1,0 +1,81 @@
+# 브라우저 E2E(frontend/e2e, Playwright)를 외부 서비스 없이 한 번에 돌리는 구성. CI의 e2e 작업과 로컬에서 같은 명령을 쓴다.
+#   docker compose -f docker-compose.e2e.yml up --build --abort-on-container-exit --exit-code-from e2e
+#   docker compose -f docker-compose.e2e.yml down -v
+# - LiveKit Cloud 대신 로컬 LiveKit 서버(--dev, 공개 개발용 키 devkey/secret)를 쓴다. 토스 · R2 키는 비워 둬 후원 · 녹화는 꺼진다.
+# - 호스트 포트를 열지 않는다. e2e 컨테이너가 frontend의 네트워크를 같이 써서 http://localhost:3000(보안 컨텍스트라 카메라 허용)으로 접속하고,
+#   브라우저는 backend가 알려 준 ws://livekit:7880으로 미디어를 주고받는다.
+name: live-platform-e2e
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_DB: live
+      POSTGRES_USER: live
+      POSTGRES_PASSWORD: live
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U live -d live"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  livekit:
+    image: livekit/livekit-server:v1.9.1
+    command: --dev --bind 0.0.0.0
+
+  backend:
+    build: ./backend
+    depends_on:
+      postgres:
+        condition: service_healthy
+      livekit:
+        condition: service_started
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/live
+      DB_USERNAME: live
+      DB_PASSWORD: live
+      COOKIE_SECURE: "false"
+      CORS_ALLOWED_ORIGINS: http://localhost:3000
+      LIVEKIT_URL: ws://livekit:7880
+      LIVEKIT_API_KEY: devkey
+      LIVEKIT_API_SECRET: secret
+      # 지표 주소 확인용(이 구성에서만 쓰는 값)
+      METRICS_TOKEN: e2e-metrics-token
+      # 구조화 로그(JSON, ECS 형식)
+      LOGGING_STRUCTURED_FORMAT_CONSOLE: ecs
+      # 배포 이미지의 512MB용 JVM 제한을 풀어 준다
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=60
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        BACKEND_URL: http://backend:8080
+    depends_on:
+      - backend
+
+  e2e:
+    image: mcr.microsoft.com/playwright:v1.56.1-noble
+    network_mode: "service:frontend"
+    depends_on:
+      - frontend
+    working_dir: /run/e2e
+    environment:
+      E2E_BASE_URL: http://localhost:3000
+      CI: "true"
+    volumes:
+      - ./frontend/e2e:/src/e2e:ro
+      - ./frontend/playwright.config.ts:/src/playwright.config.ts:ro
+      - ./scripts/e2e-wait.mjs:/src/e2e-wait.mjs:ro
+      # 실패한 테스트의 trace · 스크린샷(retain-on-failure)을 호스트에 남긴다(.gitignore)
+      - ./e2e-results:/run/e2e/test-results
+    # 프런트 의존성 전체 대신 이미지 브라우저와 같은 버전의 @playwright/test만 설치한다
+    command:
+      - sh
+      - -c
+      - >-
+        cp -r /src/e2e /src/playwright.config.ts /src/e2e-wait.mjs . &&
+        echo '{"private":true,"type":"commonjs"}' > package.json &&
+        npm install --no-audit --no-fund --silent @playwright/test@1.56.1 &&
+        node e2e-wait.mjs &&
+        npx playwright test

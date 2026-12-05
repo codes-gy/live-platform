@@ -53,3 +53,25 @@ jobs:
       # 리듀서 · 유틸 단위 테스트(Vitest). 실서비스가 필요한 E2E(Playwright)는 CI에서 돌리지 않는다
       - run: npm test
       - run: npm run build
+
+  # 브라우저 E2E: LiveKit Cloud · 토스 · R2 대신 로컬 LiveKit(--dev) 컨테이너로 송출 → 시청 → 댓글 → 종료와 권한 거절을 확인한다
+  e2e:
+    name: E2E (local LiveKit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose -f docker-compose.e2e.yml up --build --abort-on-container-exit --exit-code-from e2e
+      - name: Collect logs
+        if: failure()
+        run: docker compose -f docker-compose.e2e.yml logs --no-color > e2e-results/compose.log 2>&1 || true
+      - name: Upload E2E results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-results
+          path: e2e-results
+          retention-days: 7
+      - name: Clean up
+        if: always()
+        run: docker compose -f docker-compose.e2e.yml down -v
