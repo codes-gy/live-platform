@@ -29,7 +29,7 @@ jobs:
       - run: ./gradlew test --no-daemon
       - name: Upload test report
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: backend-test-report
           path: backend/build/reports/tests/test
@@ -67,7 +67,7 @@ jobs:
         run: docker compose -f docker-compose.e2e.yml logs --no-color > e2e-results/compose.log 2>&1 || true
       - name: Upload E2E results
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: e2e-results
           path: e2e-results
