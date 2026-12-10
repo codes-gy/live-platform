@@ -4,6 +4,8 @@ import com.gy.live.global.config.AppProperties;
 import io.livekit.server.AudioMixing;
 import io.livekit.server.EgressServiceClient;
 import java.io.IOException;
+import java.util.List;
+import java.util.Optional;
 import livekit.LivekitEgress.EgressInfo;
 import livekit.LivekitEgress.EncodedFileOutput;
 import livekit.LivekitEgress.EncodedFileType;
@@ -58,6 +60,20 @@ public class SdkLiveKitRecorder implements LiveKitRecorder {
 			throw new LiveKitException("녹화 시작 실패: HTTP " + response.code());
 		}
 		return response.body().getEgressId();
+	}
+
+	@Override
+	public Optional<EgressInfo> findEgress(String egressId) {
+		Response<List<EgressInfo>> response;
+		try {
+			response = egress().listEgress(null, egressId).execute();
+		} catch (IOException e) {
+			throw new LiveKitException("녹화 상태 조회 요청 실패", e);
+		}
+		if (!response.isSuccessful() || response.body() == null) {
+			throw new LiveKitException("녹화 상태 조회 실패: HTTP " + response.code());
+		}
+		return response.body().stream().filter(info -> egressId.equals(info.getEgressId())).findFirst();
 	}
 
 	private EgressServiceClient egress() {

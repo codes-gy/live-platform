@@ -262,29 +262,58 @@
   - Heroku api에 R2_* 설정, api v20 · web v17 배포. **운영 E2E**: 가짜 카메라 40초 송출 → 녹화 중 RECORDING → 종료 후 egress_ended 수신 → READY 38초 · 14.1MB → R2 서명 주소 206 video/mp4 → 설치된 Chrome으로 1280x720 재생 · 목록 카드 · 상세 다시보기 버튼 확인(자동화 Chromium은 H.264 코덱이 없어 재생 불가 — 확인은 `channel: chrome`). LiveKit 웹훅이 운영에서 실제로 도착함도 확인
   - 남은 것: 이슈 #12 · #13은 main 반영 전이라 열림. LiveKit 무료 녹화 한도 월 60분(이번 시험 약 1분 사용)
 
-## 현재 상태
-- (11-14) **배포됨(Heroku, 09~20시 KST)**: https://onair-live-web-28fc2f0d1715.herokuapp.com — LiveKit 키 · 웹훅 등록 전이라 송출 불가. PR #31 · #33 · #35 develop 머지 완료(11-14) → 운영 시간 예약(`dyno-schedule`)이 기본 브랜치 develop에서 매일 동작 시작(시크릿 `HEROKU_API_KEY` 있음). 운영 이미지는 #34(LIVE 정리) 이전 코드
-- (11-14) **사용자 지시: Heroku에 직접 배포하지 말 것** — 배포 · `heroku config:set` 같은 운영 변경은 사용자가 실행. Claude는 배포 파일 · 절차서만 준비. (Claude의 `heroku config:set` 시도는 권한 확인에서 거절됨)
-- (11-12) 필수 기능 코드 전부 develop 반영(#1~#8). 선택 댓글(#11) 백엔드 + 프론트 완료. 화면 다듬기 #28 머지 완료(PR #29). 남은 것: 배포(#9, 호스팅 결정 대기) · README(#14) · 시연 영상 · 실기기 확인 · 선택 #12 도네이션 · #13 녹화
-- (11-12) 비용: 사용자가 LiveKit 비용을 문의 → Cloud 무료 Build 플랜(카드 불필요, 월 참가자 5,000분 · 내려받기 50GB · 동시 100명 · 녹화 60분, 초과 시 과금 대신 차단, 계정 단위)으로 충분하다고 답함. 코드 변경 없이 유지
-- (11-12) 로컬 macOS에는 루트 `.env`(LiveKit Cloud 키)가 없음 → `docker compose --profile livekit up -d`(devkey/secret, ws://localhost:7880). 백엔드 실행: `JAVA_HOME=<JDK 25 경로> LIVEKIT_URL=ws://localhost:7880 LIVEKIT_API_KEY=devkey LIVEKIT_API_SECRET=secret ./gradlew bootRun`. 프론트 `npm run dev`(3000) · E2E는 `next start -p 3100`. 워크트리에서 `node_modules`를 심볼릭 링크하면 Turbopack 빌드 실패 → `npm ci`
-- (11-12) 로컬 DB에 11-05의 "CLI 송출 시험"(id 2)이 LIVE로 남아 있음(로컬은 웹훅 미연결이라 종료 신호를 못 받음). 운영에서도 웹훅 유실 시 같은 일이 생길 수 있어 정리 작업을 다음 작업에 넣음
-- (11-12) 문서: `docs/REQUIREMENTS.md`(요구사항 · 상태) · `docs/ARCHITECTURE.md` · `docs/DESIGN.md`. 미구현 부분(배포 #9 · 도네이션 #12 · 녹화 #13)은 **(예정)** 설계
-- 작업 방식(11-11): 메인 세션이 하위 세션(pstack:poteto-agent, worktree 격리)에 나눠 맡기고, 결과를 모아 사용자 승인 후 push · PR · 머지. 하위 세션은 로컬 커밋까지만, PROGRESS.md는 메인 세션만 수정
-- 대시보드: #1~#8 · #10 · #11 완료로 갱신 필요(미갱신)
-- 다른 개발 PC(WSL2, `<repo>`): Java 25 `<JDK 25 경로>`, 루트 `.env`에 LiveKit Cloud 키 있음 — `set -a; . ../.env; set +a` 후 bootRun
-- E2E: scratchpad `e2e/`(저장소 밖) — `pc-broadcast.mjs` · `mobile-broadcast.mjs` · `comments.mjs` · `ui-polish.mjs` · `review.mjs`(스크린샷). Postgres + 백엔드(8080) + `next start -p 3100` 후 `node <파일>`
+- [x] (12-04) **문서 정리(브랜치 `improve/high-findings-docs`)**: 코드 변경 없음
+  - DESIGN · ARCHITECTURE · REQUIREMENTS에 남아 있던 "녹화 미구현 · 도네이션 별도 브랜치" 표기를 현재 `main` 기준(둘 다 구현 · 운영 배포)으로 수정, ERD · API 표 · 패키지 구조 · 환경변수 표에 도네이션 · 녹화 추가
+  - README: 한 줄 성과 · 맡은 부분 · 핵심 문제와 해결 표 · 기술 선택 이유 추가, 테스트 수 114 → 131(12-04 `./gradlew test` 131개 통과), 주요 기능 표에 도네이션 추가, 시연 영상 칸을 TODO로 명확히 표시(링크 없음)
+  - `SECURITY.md` 추가, PR 템플릿에 문서 · `.env.example` · 비밀값 체크 항목 추가
+  - 남은 것: 시연 영상 링크, GitHub Private vulnerability reporting 켜기(현재 꺼짐)
 
-- (11-15) 상태 점검: develop 최신 08d7de9(#35 머지). 이 Windows 워크트리(`shiner`, 브랜치 `gy/shiner`)에는 `gh` 로그인 · `heroku` CLI 없음. 운영 API health 503(운영 시간 외이거나 다이노 정지 추정, 미확인). 마감까지 4일
-- (11-15) 사용자 질문 "외부 서비스 의존을 줄일 수 없나" → 선택지 비교만 함(코드 변경 없음): ① LiveKit 오픈소스 서버 자체 호스팅(VPS · UDP 포트 필요, 코드 변경 거의 없음, Heroku는 UDP 불가) ② 직접 구현 HLS(MediaRecorder → WebSocket → ffmpeg 리먹싱, Heroku 가능, 지연 3~10초, #3 · #5 · #7 · #8 재작성) ③ P2P WebRTC(STUN/TURN 필요, 시청자 늘면 방송자 업로드 폭증). 추천: 마감 전엔 LiveKit Cloud 유지, 자립이 필요하면 ①. **사용자 결정 대기**
+- [x] (12-05) **2차 개선(브랜치 `improve/phase2`, 1차 PR #77 위에 쌓음)**
+  - M2 후원 승인: 토스 호출을 DB 잠금 · 트랜잭션 밖으로. 열린 PR #72의 커밋 d8e726a를 가져옴(같은 PR의 로그인 · SSE 요청 제한 설정은 제외). Flyway V9(`CONFIRMING`, `confirm_requested_at`), `DonationReconcileScheduler`(1분), 504 `PAYMENT_PENDING`. 정합성 테스트 `DonationConfirmConsistencyTest` 3개 추가(수정 전 코드에서 2개 FAILED 확인)
+  - M1 JWT: `COOKIE_SECURE=true` 또는 `prod` 프로필인데 개발용 기본값이면, 또는 어디서든 빈 값 · 32바이트 미만이면 기동 거부(`JwtProvider`, `JwtProviderSecretTest` 4개)
+  - `docker-compose.prod.yml` · `.env.prod.example`에 `TOSS_*` · `R2_*` 선택 전달
+  - `BroadcastConcurrencyTest`: 소유자 종료 + 웹훅 종료 동시, 시작 동시 2번(각 10회)
+  - 문서: `docs/adr/0006` · `0007`(번호는 PR #76의 0001~0005 다음), `docs/troubleshooting/` 3개, README 핵심 문제 표 · 테스트 수 · 알려진 한계
+  - 확인: 백엔드 `./gradlew test` 149개 통과(eclipse-temurin:25-jdk 컨테이너 + Testcontainers), 프론트 `npm run lint` · `npm run build` 통과
+  - 못 한 것: 녹화 행 RECORDING 고착 정리, 프론트 단위 테스트(테스트 도구 추가 필요)
+
+- [x] (12-05) **3차 개선(브랜치 `improve/phase3`, 2차 PR #78 위에 쌓음, 사용자 결정 2건)**
+  - 멈춘 녹화 정리: `RecordingReconcileScheduler`(10분, `app.recording.stale-after` 기본 6h)가 오래된 `RECORDING` 녹화를 LiveKit `ListEgress`로 조회 → 끝났으면 웹훅과 같은 규칙으로 READY · FAILED, 없으면 FAILED, 진행 중이면 유지. 조회는 트랜잭션 밖, 반영은 행 잠금 뒤 재확인(서버 여러 대 · 웹훅과 겹쳐도 1회). `LiveKitRecorder.findEgress` 추가, `RecordingReconcileTest` 9개(빈 스텁에서 6개 실패 확인). 실제 LiveKit 호출 없음
+  - 프론트 Vitest: `vitest@^4.1.12`(5는 `@types/node ^20`과 peer 충돌), `npm test`, `vitest.config.mts`(node 환경 · `src/**/*.test.ts` · TZ=Asia/Seoul), `src/lib/*.test.ts` 41개(댓글 리듀서 · 시간/크기/경로 유틸), CI frontend 작업에 `npm test` 추가. E2E 그대로
+  - 문서: ADR 0008 · 0009, `docs/troubleshooting/recording-stuck-in-recording.md` · `frontend-no-unit-tests.md`, README 핵심 문제 표 · 테스트 수 · 한계, DESIGN 7.2 · 9절, ARCHITECTURE 패키지 · CI
+  - 확인: 백엔드 `./gradlew test` 158개 통과(30개 클래스, eclipse-temurin:25-jdk 컨테이너 + Testcontainers), 프론트 `npm run lint` · `npm test`(41개) · `npm run build` 통과, `node:24-slim`에서 `npm ci` + `npm test` 통과
+
+- [x] (12-05) **4차: 독립 리뷰 · CI · merge 준비 · 남은 과제(브랜치 `improve/phase4`, 3차 PR #79 위에 쌓음)**
+  - 리뷰 수정(각 PR 브랜치에 새 커밋, 위로 merge): #78 토스 409 · 429를 거절이 아닌 결과 모름으로(`HttpTossPaymentsClientTest` 6개, 수정 전 2개 실패), DESIGN ERD · ARCHITECTURE를 V9에 맞춤, 새 테스트를 `AppProperties` 목으로 바꿔 #72와 합쳐도 컴파일되게, ADR 0007을 #76 ADR 0004 보완 기록으로 정리. #77에 CI `pull_request` 대상 제한 제거(쌓인 PR에서도 CI 실행 확인) · `docs/MERGE_PLAN.md`
+  - merge 준비: `main` ← #72 ← #76 ← #77 ← #78 ← #79 시험 merge(로컬 임시 브랜치) → 문서 2개 · 코드 4개 · DESIGN 충돌, 해결 후 백엔드 175개 통과. #73 · #74 · #75는 충돌 없음
+  - 녹화 정리 기준: LiveKit Cloud 문서(파일 녹화 3시간 한도, `LIMIT_REACHED`여도 파일 업로드) · 오픈소스 서버 소스(끝난 Egress 24시간 보관) 확인 → `stale-after` 6h → 4h, `LIMIT_REACHED` + 파일 → READY. ADR 0010
+  - 관측성: Actuator Prometheus(`live_broadcasts_live` · `live_viewers` · `donation_confirm_failures_total{reason}`, `METRICS_TOKEN` Bearer만), `LOGGING_STRUCTURED_FORMAT_CONSOLE=ecs` JSON 로그 + key-value. ADR 0011
+  - E2E CI: `docker-compose.e2e.yml`(PostgreSQL · LiveKit `--dev` · 백엔드 · 프론트 · Playwright 1.56.1), CI `e2e` 작업. 로컬 Docker 4개 통과(31.4초). ADR 0012
+  - 보안 자동화: `.github/dependabot.yml`(#73과 같은 내용), CodeQL(java-kotlin · javascript-typescript · actions). GitHub 설정: secret scanning · push protection은 이미 켜져 있었고, Private vulnerability reporting을 켬(SECURITY.md 갱신)
+  - 확인: 백엔드 `./gradlew test` 171개(eclipse-temurin:25-jdk + Testcontainers), 새 테스트는 수정 전 코드에서 6개 실패 확인
+
+## 현재 상태
+- (12-05) 기본 브랜치는 `main`. 운영은 Heroku(프론트 · 백엔드) + Neon PostgreSQL + LiveKit Cloud, README 기준 상시 운영. 도네이션(토스 테스트 키) · 녹화(R2) 모두 운영 배포됨(11-20)
+- (12-05) 열린 PR: #77 ← #78 ← #79 ← 4차 PR(`improve/phase4`, 이 브랜치). 겹치는 #72 · #76과의 merge 순서 · 충돌 해결은 [`docs/MERGE_PLAN.md`](docs/MERGE_PLAN.md)(권장: #72 → #76 → #77 → #78 → #79 → 4차)
+- (12-05) 백엔드 테스트 171개, 프론트 단위 테스트 41개(Vitest), E2E 4개(CI에서 로컬 LiveKit). 운영 반영 전: Flyway V9 · JWT 기동 검사 · 녹화 정리 · 지표는 머지 후 배포해야 운영에 적용됨
+- (11-14) **사용자 지시: Heroku에 직접 배포하지 말 것** — 배포 · `heroku config:set` 같은 운영 변경은 사용자가 실행. Claude는 배포 파일 · 절차서만 준비
+
+### 이전 메모(11-11 ~ 11-15, 요약 · 12-05 압축)
+- 로컬(macOS): 루트 `.env` 없음 → `docker compose --profile livekit up -d`(devkey/secret, ws://localhost:7880) 후 `LIVEKIT_URL=ws://localhost:7880 LIVEKIT_API_KEY=devkey LIVEKIT_API_SECRET=secret ./gradlew bootRun`. 프론트 `npm run dev`(3000) · E2E는 `next start -p 3100`. 워크트리에서 `node_modules` 심볼릭 링크는 Turbopack 빌드 실패 → `npm ci`
+- 다른 개발 PC(WSL2): Java 25, 루트 `.env`에 LiveKit Cloud 키 — `set -a; . ../.env; set +a` 후 bootRun
+- 비용: LiveKit Cloud 무료 Build 플랜(월 참가자 5,000분 · 녹화 60분, 초과 시 차단)으로 유지
+- 외부 서비스 의존 줄이기(11-15) 선택지 비교만 함: ① LiveKit 자체 호스팅 ② 직접 HLS ③ P2P. 결정 없음
+- E2E 스크립트는 저장소 밖 scratchpad `e2e/`에 있었음(pc-broadcast · mobile-broadcast · comments · ui-polish · review)
 
 ## 다음 작업 (순서대로)
-0. (11-19 23:20) **사용자: 시연 영상 유튜브 일부 공개 업로드 → 링크 전달 → Claude가 README 시연 영상 칸에 링크 → develop · main 반영 → 저장소 URL 제출**(https://github.com/codes-gy/live-platform, 23:59 마감). 링크가 늦으면 먼저 제출
-0-1. 제출 후: ~~#12 도네이션~~ **코드 완료(브랜치 `feature/donation/#12-donation`, 로컬 커밋)** → 사용자 승인 후 push · PR(`Closes #12`) · 토스 테스트 키로 결제창 실제 확인 · 운영 배포(api `TOSS_CLIENT_KEY` · `TOSS_SECRET_KEY` 설정 → api · web 배포, Flyway V7). 마감 후 main 반영 여부는 사용자 결정. #13 녹화(R2 키 필요) 별도 브랜치. 운영 DB의 예전 `streamer@test.com` · `viewer@test.com`(공개 비밀번호) · E2E 계정 정리 여부 사용자 확인
-1. **배포 마무리(#9) — 사용자가 실행**, 순서는 `docs/DEPLOY.md` 6절 체크리스트: ① `scripts/heroku-livekit-config.sh`(루트 `.env` → 운영 api, 값 출력 안 함) ② LiveKit Cloud 웹훅 URL 등록 ③ `scripts/deploy-heroku.sh api`로 #34 반영 ④ DEPLOY.md 4.2 기능 확인(PC · 휴대폰 송출, 탭 오디오, 댓글, 종료, 탭 닫기 → 자동 종료) → 이슈 #9 닫기. 도메인(`pit-live.kro.kr` 유지 여부) 결정 대기
-2. README(#14) PR 올리기(push · PR은 `gh` 로그인된 환경에서, 사용자 승인 후) → 시연 영상(PC · 모바일 송출 · 시청 · 종료) 촬영 후 README 링크 채우기
-2-1. 화면 검토 후속(여유 있을 때): 휴대폰 헤더에 "방송 목록 · 내 방송" 메뉴(지금은 sm 미만에서 숨김), 상세에 "휴대폰으로 보기" QR · 링크 복사(시연용), 로그인 화면 테스트 계정 버튼 강조 (LIVE 방송 정리는 #34로 완료)
-3. 선택 #12 도네이션(토스페이먼츠 테스트 키 필요) · #13 녹화(LiveKit Egress + S3 호환 스토리지 필요)
+1. 사용자: 시연 영상 업로드 → 링크를 README 시연 영상 칸(TODO)에 넣기
+2. PR 정리: `docs/MERGE_PLAN.md` 순서(#72 → #76 → #77 → #78 → #79 → 4차)로 머지, 합친 뒤 SECURITY.md · DESIGN 9절의 "요청 제한 없음" 문장 고치기
+3. 머지 후 운영 배포(사용자 실행): api 배포 시 Flyway V9 적용, 운영 `JWT_SECRET`이 무작위 값인지 확인(기본값이면 이제 기동 실패), 지표를 쓰려면 `METRICS_TOKEN` 설정
+4. 결제창에서 토스 테스트 결제 → 승인 → 적립 전체 흐름 사람이 직접 확인(미확인)
+5. LiveKit Cloud `ListEgress`가 끝난 Egress를 돌려주는지 확인(문서는 "포함하지 않는다"). 안 돌려주면 정리 작업이 "없음"일 때 R2에 파일이 있는지(HEAD) 보고 READY로 두는 보완 필요(ADR 0010)
+6. 필요하면 프론트 컴포넌트 테스트(jsdom · Testing Library) 추가 여부 결정
+7. ~~GitHub Private vulnerability reporting 켜기~~ 12-05 켬
+8. Dependabot 경고 1건(frontend `minimatch`, medium)은 열린 PR #74 · #75가 고침 → 머지
 
 ## 사용자 확인 필요
 - (11-05, 11-11 설치 확인됨) **pstack 플러그인** 사용 요청: `michael-denyer/pstack-claude`(MIT, v0.9.129, Cursor pstack의 Claude Code 이식). `/plugin` 명령은 Claude가 실행할 수 없어 사용자가 직접 설치 → 새 세션부터 `/poteto-mode`로 작업 라우팅. SessionStart · PreToolUse 훅이 모든 프로젝트에 적용됨. 설치되면 #6부터 pstack 흐름(poteto-mode)으로 진행하되 이 문서의 4단계 규칙 · 이슈/PR 흐름은 유지

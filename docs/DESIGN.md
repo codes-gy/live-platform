@@ -3,7 +3,7 @@
 도메인 모델, 방송 상태, 권한, API, 주요 흐름과 결정 이유를 정리한다.
 시스템 구성과 코드 구조는 [`ARCHITECTURE.md`](ARCHITECTURE.md)를 본다.
 
-- 기준: 2026-11-19, 브랜치 `main`. **(미구현)** 은 설계만 있고 구현하지 않은 선택 기능
+- 기준: 2026-12-04, 브랜치 `main`. 선택 기능(댓글 · 도네이션 #12 · 녹화 #13)은 모두 구현되어 `main`에 반영됐다
 
 ## 1. 데이터 모델
 
@@ -12,6 +12,9 @@ erDiagram
     users ||--o{ broadcasts : "소유"
     users ||--o{ comments : "작성"
     broadcasts ||--o{ comments : "포함 (ON DELETE CASCADE)"
+    broadcasts ||--o{ donations : "후원 (ON DELETE CASCADE)"
+    users ||--o{ donations : "후원자"
+    broadcasts ||--o{ recordings : "녹화 (ON DELETE CASCADE)"
 
     users {
         bigserial id PK
@@ -39,7 +42,34 @@ erDiagram
         timestamptz created_at
         timestamptz updated_at
     }
+    donations {
+        bigserial id PK
+        bigint broadcast_id FK
+        bigint donor_id FK
+        varchar order_id UK "64"
+        integer amount "CHECK > 0"
+        varchar message "100"
+        varchar status "CHECK PENDING|CONFIRMING|DONE"
+        varchar payment_key UK "200"
+        timestamptz created_at
+        timestamptz approved_at
+        timestamptz confirm_requested_at "V9, CONFIRMING일 때만"
+    }
+    recordings {
+        bigserial id PK
+        bigint broadcast_id FK
+        varchar egress_id UK "100, 시작 실패 시 null"
+        varchar status "CHECK RECORDING|READY|FAILED"
+        varchar object_key "300, R2 위치"
+        bigint duration_ms
+        bigint size_bytes
+        varchar error_message "300"
+        timestamptz created_at
+        timestamptz ended_at
+    }
 ```
+
+썸네일(`broadcast_thumbnails`, V4 · V5)과 프로필 사진(`user_avatars`, V6) 테이블은 그림에서 뺐다. 도네이션 · 녹화 테이블은 V7 · V8.
 
 인덱스: `broadcasts(status, created_at desc)` 목록 필터, `broadcasts(owner_id, created_at desc)` 내 방송, `comments(broadcast_id, id desc)` 댓글 커서.
 
@@ -120,7 +150,7 @@ stateDiagram-v2
 | `POST /api/broadcasts/{id}/publisher-token` | 소유자 | LIVE 재접속용 송출 토큰 |
 | `POST /api/broadcasts/{id}/end` | 소유자 | LIVE→ENDED, 방 삭제(멱등) |
 | `POST /api/broadcasts/{id}/viewer-token` | 공개 | LIVE만, 받기 전용 토큰 |
-| `POST /api/livekit/webhook` | LiveKit 서명 | room_finished · participant_left |
+| `POST /api/livekit/webhook` | LiveKit 서명 | room_finished · participant_left · egress_ended(녹화 완료) |
 | `GET /api/broadcasts/{id}/comments?before=&size=` | 공개 | 최신순 커서 `{items, hasNext, nextBefore}` |
 | `GET /api/broadcasts/{id}/comments/stream` | 공개 | SSE: `comment` · `comment-updated` · `comment-deleted` · `ended` |
 | `PUT /api/broadcasts/{id}/thumbnail` | 소유자 · 방송 중 | 송출 화면 JPEG(300KB 이하). 스튜디오가 30초마다 올리고 방송마다 마지막 1장만 둔다 |
@@ -130,6 +160,12 @@ stateDiagram-v2
 | `GET /api/users/{id}/avatar` | 공개 | 프로필 이미지(`image/jpeg`). 사용자 · 방송 소유자 응답의 `avatarUpdatedAt`을 버전으로 붙여 부른다 |
 | `POST /api/broadcasts/{id}/comments` | 로그인 | LIVE만 |
 | `PATCH` · `DELETE /api/broadcasts/{id}/comments/{cid}` | 작성자(삭제는 + 방송 소유자) | |
+| `POST /api/broadcasts/{id}/donations/orders` | 로그인 · 남의 LIVE 방송 | 후원 주문(1천~100만 원) → orderId · clientKey (7.1절) |
+| `POST /api/donations/confirm` | 주문자 | 토스 승인 · 금액 대조 후 적립(같은 승인 반복 시 1회만) |
+| `GET /api/broadcasts/{id}/donations` | 공개 | 후원 합계 · 건수 · 최근 내역 |
+| `GET /api/recordings` | 공개 | READY 녹화 최신순 (7.2절) |
+| `GET /api/recordings/{id}` | 공개 | 녹화 상세, READY면 서명된 `playbackUrl` |
+| `GET /api/broadcasts/{id}/recordings` | 공개 | 방송별 녹화 |
 
 라이브 응답 `LiveAccessResponse{serverUrl, roomName, identity, token, broadcast}`. 상세 명세는 실행 후 Swagger(`/swagger-ui/index.html`).
 
@@ -314,7 +350,8 @@ sequenceDiagram
 - 금액 · 대상은 **서버에 저장한 주문**과 대조한다(클라이언트 값 불신).
 - 같은 승인 통지가 반복돼도 `payment_key` · `order_id` 유니크 제약과 주문 상태 확인으로 한 번만 적립한다.
 - 방송별 후원 내역 · 합계 조회 API, 상세 화면에 합계 표시.
-- 구현: 주문 · 결과를 `donations` 한 테이블(V7, `status` PENDING → DONE)에 둔다. 주문은 로그인 · 방송 중 · 자기 방송 아님 · 1천~100만 원. 승인은 주문 행을 `FOR UPDATE`로 잠그고, 이미 DONE이면 같은 `paymentKey`는 그대로 성공(토스 재호출 없음) · 다른 키는 409. 토스 승인 요청에 `Idempotency-Key: orderId`. API: `POST /api/broadcasts/{id}/donations/orders` · `POST /api/donations/confirm` · `GET /api/broadcasts/{id}/donations`(공개). 결제창 복귀 화면 `/donations/success` · `/donations/fail`
+- 구현: 주문 · 결과를 `donations` 한 테이블(V7, `status` PENDING → CONFIRMING → DONE, V9에서 CONFIRMING 추가)에 둔다. 주문은 로그인 · 방송 중 · 자기 방송 아님 · 1천~100만 원. 승인은 세 단계다: ① 주문 행을 `FOR UPDATE`로 잠그고 확인한 뒤 CONFIRMING(+`confirm_requested_at`)으로 표시하고 바로 커밋 ② 트랜잭션 밖에서 토스 승인 호출 ③ 다시 잠그고 결과 반영(DONE, 거절 · 응답 불일치면 PENDING으로 되돌림). 토스 호출(최대 35초)이 DB 커넥션 · 행 잠금을 붙잡지 않는다. 이미 DONE이면 같은 `paymentKey`는 그대로 성공(토스 재호출 없음) · 다른 키는 409. 승인 중(1분 안)에 같은 요청이 다시 오면 토스를 또 부르지 않고 504 `PAYMENT_PENDING`. 토스 승인 요청에 `Idempotency-Key: orderId`.
+- 결과를 모를 때(시간 초과 · 연결 끊김 · 서버 재시작 · 토스 5xx · 409 멱등 요청 처리 중 · 429): CONFIRMING으로 남기고 504 `PAYMENT_PENDING`. `DonationReconcileScheduler`(`app.toss.reconcile-interval`, 기본 1분)가 1분 넘게 CONFIRMING인 주문을 `GET /v1/payments/orders/{orderId}`로 조회해 DONE이면 적립, 결제 없음 · CANCELED · ABORTED · EXPIRED면 PENDING으로 되돌리고, 진행 중이거나 조회 실패면 다음 주기에 다시 본다. API: `POST /api/broadcasts/{id}/donations/orders` · `POST /api/donations/confirm` · `GET /api/broadcasts/{id}/donations`(공개). 결제창 복귀 화면 `/donations/success` · `/donations/fail`
 
 ### 7.2 녹화 · 다시보기 (#13, 구현됨)
 
@@ -344,7 +381,8 @@ sequenceDiagram
 - `recordings(broadcast_id, egress_id UNIQUE, status, object_key, duration_ms, size_bytes, error_message, created_at, ended_at)`(V8). `egress_ended`는 `egress_id`로 행을 잠그고 처리하며, 같은 알림이 반복돼도 결과가 같다.
 - 버킷은 **비공개**다. 상세 API가 요청마다 AWS SigV4 쿼리 서명으로 2시간짜리 GET 주소를 만든다(`R2RecordingStorage`, AWS SDK 없이 표준 라이브러리로 계산, 실제 R2로 확인).
 - API(모두 공개): `GET /api/recordings`(READY만 최신순), `GET /api/recordings/{id}`(READY면 `playbackUrl`), `GET /api/broadcasts/{id}/recordings`. 화면: `/recordings` 목록, `/recordings/[id]` 재생, 종료된 방송 상세의 "다시보기" 버튼, 헤더 메뉴.
-- 한도: LiveKit Cloud 무료 플랜은 녹화가 월 60분이다. 넘으면 Egress가 `EGRESS_LIMIT_REACHED` 등으로 끝나고 녹화는 `FAILED`가 된다.
+- 멈춘 녹화 정리([ADR 0008](adr/0008-reconcile-stale-recordings-by-egress-lookup.md)): 웹훅을 놓치면 행이 `RECORDING`에 남으므로 `RecordingReconcileScheduler`가 10분(`app.recording.reconcile-interval`)마다 시작한 지 4시간(`app.recording.stale-after`, [ADR 0010](adr/0010-recording-stale-after-from-egress-limits.md): LiveKit Cloud 파일 녹화 시간 한도 3시간 + 여유 1시간) 넘은 `RECORDING` 행을 최대 50건 골라 LiveKit `ListEgress`로 상태를 조회한다. 끝났으면 웹훅과 같은 규칙으로 READY · FAILED, LiveKit에 없으면 FAILED, 진행 중이면 그대로. 조회는 트랜잭션 밖, 반영은 행 잠금 뒤 여전히 `RECORDING`일 때만 해서 서버 여러 대 · 웹훅과 겹쳐도 한 번만 바뀐다. 조회 실패 시 그 실행은 접는다.
+- 한도: LiveKit Cloud 무료 플랜은 녹화가 월 60분이고, 파일 녹화 한 건은 최대 3시간이다. 시간 한도에 닿아 `EGRESS_LIMIT_REACHED`로 끝나도 LiveKit 문서상 녹화 데이터는 R2에 올라가므로, 파일 결과가 있으면 `READY`, 없으면 `FAILED`다(ADR 0010).
 
 ## 8. 주요 결정과 이유
 
@@ -367,5 +405,7 @@ sequenceDiagram
 - 로그아웃은 쿠키만 지운다. 무상태 JWT라 이미 복사된 토큰은 만료(12시간)까지 유효하다.
 - 시스템 소리는 브라우저 · OS 제약(Windows Chrome/Edge만)을 따른다.
 - 세로 카메라 영상은 16:9 플레이어 안에 좌우 여백을 두고 표시된다.
-- 선택 기능 중 녹화는 구현하지 않았다(7.2절은 설계만).
+- 도네이션은 토스페이먼츠 **테스트 모드**다(실제 결제 없음). 운영에서 결제창 → 승인 → 적립 전체 흐름은 아직 사람이 직접 확인하지 않았다(PROGRESS.md 11-20).
+- 녹화는 LiveKit Cloud 무료 플랜 한도(월 60분) 안에서만 동작한다. 넘거나 R2 설정이 없으면 방송은 정상이고 녹화만 남지 않는다.
+- 녹화 종료 웹훅이 유실되거나 녹화 행 저장(시작 응답 뒤 별도 스레드) 전에 도착하면 4시간 뒤 정리 작업(7.2절)이 끝낼 때까지 `RECORDING`으로 보인다. 오픈소스 LiveKit 서버는 끝난 Egress 정보를 24시간 보관하지만, LiveKit Cloud의 `ListEgress`가 끝난 Egress를 돌려주는지는 미확인(문서는 "포함하지 않는다"). 돌려주지 않으면 파일이 있어도 FAILED(ADR 0010).
 - 시청자 수는 LiveKit 방 정보 갱신 주기와 3초 폴링 때문에 몇 초 늦게 바뀐다. 목록 카드에는 없다(서버가 방마다 참가자 수를 물어야 함).

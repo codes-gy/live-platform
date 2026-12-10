@@ -45,6 +45,9 @@ public interface BroadcastRepository extends JpaRepository<Broadcast, Long> {
 	@Query("select b from Broadcast b where b.id = :id")
 	Optional<Broadcast> findForShareById(@Param("id") Long id);
 
+	/** 운영 지표(live.broadcasts.live)용. */
+	long countByStatus(BroadcastStatus status);
+
 	/** 정리 대상: 시작한 지 유예 시간이 지난 LIVE 방송. 방송자 확인에 필요한 값만 읽는다. */
 	@Query("select new com.gy.live.broadcast.LiveBroadcastRef(b.id, b.owner.id) from Broadcast b "
 			+ "where b.status = com.gy.live.broadcast.BroadcastStatus.LIVE and b.startedAt < :startedBefore")

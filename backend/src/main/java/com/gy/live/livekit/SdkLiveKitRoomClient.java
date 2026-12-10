@@ -39,14 +39,19 @@ public class SdkLiveKitRoomClient implements LiveKitRoomClient {
 
 	@Override
 	public boolean hasParticipant(String roomName, String identity) {
+		return participantIdentities(roomName).contains(identity);
+	}
+
+	@Override
+	public java.util.List<String> participantIdentities(String roomName) {
 		Response<java.util.List<ParticipantInfo>> response = call(roomService().listParticipants(roomName), "참가자 조회");
 		if (response.code() == NOT_FOUND) {
-			return false;
+			return java.util.List.of();
 		}
 		if (!response.isSuccessful() || response.body() == null) {
 			throw new LiveKitException("참가자 조회 실패: HTTP " + response.code());
 		}
-		return response.body().stream().anyMatch(p -> p.getIdentity().equals(identity));
+		return response.body().stream().map(ParticipantInfo::getIdentity).toList();
 	}
 
 	private <T> void execute(Call<T> call, String action) {

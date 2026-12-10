@@ -11,4 +11,7 @@ public interface LiveKitRoomClient {
 
 	/** 그 참가자가 지금 방에 있는지. 방이 없으면 false. */
 	boolean hasParticipant(String roomName, String identity);
+
+	/** 방에 있는 참가자 이름 전부(방송자 · 시청자). 방이 없으면 빈 목록. 실패하면 {@link LiveKitException}. */
+	java.util.List<String> participantIdentities(String roomName);
 }

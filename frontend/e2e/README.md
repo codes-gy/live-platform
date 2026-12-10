@@ -15,4 +15,9 @@ E2E_BASE_URL=https://onair-live-web-28fc2f0d1715.herokuapp.com npm run e2e   # �
 | `live.spec.ts` | 카메라 송출 → LIVE, 비로그인 시청자 영상 · 오디오 수신, 다른 사용자 댓글이 시청자 화면에 실시간 도착, 종료 → 서버 ENDED · 시청 화면 종료 |
 
 - LiveKit 키가 설정된 서버가 필요하다. 사용자는 실행마다 회원가입으로 새로 만들고(`e2e-…@example.com`), 만든 방송은 끝나면 지운다.
-- CI는 백엔드 테스트 · 프론트 lint · build만 돌린다(E2E는 LiveKit 키와 실행 중인 서버가 필요해서 수동).
+- CI(`e2e` 작업)는 외부 서비스 없이 돈다: 루트 `docker-compose.e2e.yml`이 PostgreSQL · 로컬 LiveKit(`--dev`) · 백엔드 · 프론트 · Playwright 컨테이너를 띄운다(토스 · R2는 꺼짐). 로컬에서도 같은 명령으로 돌릴 수 있다.
+
+```bash
+docker compose -f docker-compose.e2e.yml up --build --abort-on-container-exit --exit-code-from e2e
+docker compose -f docker-compose.e2e.yml down -v
+```
