@@ -1,5 +1,5 @@
 # 프론트(Next.js) 배포 이미지. standalone 출력만 실행 이미지에 담는다.
-FROM node:24-slim AS build
+FROM node:25-slim AS build
 WORKDIR /src
 COPY package.json package-lock.json ./
 RUN npm ci
@@ -9,7 +9,7 @@ ARG BACKEND_URL
 ENV BACKEND_URL=$BACKEND_URL NEXT_TELEMETRY_DISABLED=1
 RUN test -n "$BACKEND_URL" && npm run build
 
-FROM node:24-slim
+FROM node:25-slim
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0
 COPY --from=build /src/.next/standalone ./
