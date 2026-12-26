@@ -292,7 +292,16 @@
   - 보안 자동화: `.github/dependabot.yml`(#73과 같은 내용), CodeQL(java-kotlin · javascript-typescript · actions). GitHub 설정: secret scanning · push protection은 이미 켜져 있었고, Private vulnerability reporting을 켬(SECURITY.md 갱신)
   - 확인: 백엔드 `./gradlew test` 171개(eclipse-temurin:25-jdk + Testcontainers), 새 테스트는 수정 전 코드에서 6개 실패 확인
 
+- **#71 여러 서버 배포 대비, 요청 제한** (12-26, 브랜치 `feature/live/71-redis-multi-server`)
+  - 요청 제한: 로그인 실패(계정 15분 10번, IP 100번), 댓글(사용자 30초 10번), 댓글 스트림(IP당 동시 100개). Redis에서 합쳐 세고 429 + `Retry-After`. Redis가 없거나 멈추면 서버 메모리로 센다. ADR 0013
+  - 접속 IP는 `X-Forwarded-For`의 오른쪽에서 `TRUSTED_PROXIES`(기본 2)번째 값. Issue가 제안한 마지막 값은 웹 앱 서버 주소라 쓰지 않음
+  - 댓글과 `ended`를 Redis Pub/Sub(`broadcast:{id}`)으로 다른 서버에 전달. 구독이 끊겼다 붙거나 발행에 실패하면 시청자 연결을 닫아 목록을 다시 받게 함. ADR 0014
+  - 이탈 유예 예약은 메모리에 두고 1분 주기 정리가 마무리(30초 종료를 유지하려고 예약을 없애지 않음)
+  - 종료 때 열린 스트림을 기다리느라 30초 걸리던 것을 종료 시작 때 바로 닫게 함
+  - 확인: `MultiServerTest`(앱 두 개 + PostgreSQL + Redis), `RedisOutageTest`. 새 테스트 14개 중 12개가 수정 전 코드에서 실패하는 것을 먼저 확인
+
 ## 현재 상태
+- (12-26) 백엔드 테스트 192개. 운영에는 Redis가 없어 배포하면 요청 제한이 서버 메모리로 동작한다(서버 1대면 충분)
 - (12-05) 기본 브랜치는 `main`. 운영은 Heroku(프론트 · 백엔드) + Neon PostgreSQL + LiveKit Cloud, README 기준 상시 운영. 도네이션(토스 테스트 키) · 녹화(R2) 모두 운영 배포됨(11-20)
 - (12-05) 열린 PR: #77 ← #78 ← #79 ← 4차 PR(`improve/phase4`, 이 브랜치). 겹치는 #72 · #76과의 merge 순서 · 충돌 해결은 [`docs/MERGE_PLAN.md`](docs/MERGE_PLAN.md)(권장: #72 → #76 → #77 → #78 → #79 → 4차)
 - (12-05) 백엔드 테스트 171개, 프론트 단위 테스트 41개(Vitest), E2E 4개(CI에서 로컬 LiveKit). 운영 반영 전: Flyway V9 · JWT 기동 검사 · 녹화 정리 · 지표는 머지 후 배포해야 운영에 적용됨
@@ -307,13 +316,14 @@
 
 ## 다음 작업 (순서대로)
 1. 사용자: 시연 영상 업로드 → 링크를 README 시연 영상 칸(TODO)에 넣기
-2. PR 정리: `docs/MERGE_PLAN.md` 순서(#72 → #76 → #77 → #78 → #79 → 4차)로 머지, 합친 뒤 SECURITY.md · DESIGN 9절의 "요청 제한 없음" 문장 고치기
+2. PR 정리: `docs/MERGE_PLAN.md` 순서(#72, #76, #77, #78, #79, 4차)로 머지, 합친 뒤 SECURITY.md, DESIGN 9절의 "요청 제한 없음" 문장 고치기(요청 제한 문장은 12-26 #71 작업에서 고침. #72의 로그인, SSE 제한 커밋은 #71 작업과 겹치므로 후원 커밋만 볼 것)
 3. 머지 후 운영 배포(사용자 실행): api 배포 시 Flyway V9 적용, 운영 `JWT_SECRET`이 무작위 값인지 확인(기본값이면 이제 기동 실패), 지표를 쓰려면 `METRICS_TOKEN` 설정
 4. 결제창에서 토스 테스트 결제 → 승인 → 적립 전체 흐름 사람이 직접 확인(미확인)
 5. LiveKit Cloud `ListEgress`가 끝난 Egress를 돌려주는지 확인(문서는 "포함하지 않는다"). 안 돌려주면 정리 작업이 "없음"일 때 R2에 파일이 있는지(HEAD) 보고 READY로 두는 보완 필요(ADR 0010)
 6. 필요하면 프론트 컴포넌트 테스트(jsdom · Testing Library) 추가 여부 결정
 7. ~~GitHub Private vulnerability reporting 켜기~~ 12-05 켬
 8. Dependabot 경고 1건(frontend `minimatch`, medium)은 열린 PR #74 · #75가 고침 → 머지
+9. 서버를 2대 이상으로 늘릴 때(사용자 실행): Heroku에 Redis를 붙이고 `REDIS_URL` 설정(docs/DEPLOY.md 1.1). 비용이 들어 하지 않음
 
 ## 사용자 확인 필요
 - (11-05, 11-11 설치 확인됨) **pstack 플러그인** 사용 요청: `michael-denyer/pstack-claude`(MIT, v0.9.129, Cursor pstack의 Claude Code 이식). `/plugin` 명령은 Claude가 실행할 수 없어 사용자가 직접 설치 → 새 세션부터 `/poteto-mode`로 작업 라우팅. SessionStart · PreToolUse 훅이 모든 프로젝트에 적용됨. 설치되면 #6부터 pstack 흐름(poteto-mode)으로 진행하되 이 문서의 4단계 규칙 · 이슈/PR 흐름은 유지

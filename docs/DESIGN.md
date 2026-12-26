@@ -141,6 +141,7 @@ stateDiagram-v2
 | 메서드 · 경로 | 권한 | 설명 |
 |---|---|---|
 | `POST /api/auth/signup` · `login` · `logout` | 공개 | 쿠키 발급 · 삭제 |
+| 위 `login` | 공개 | 계정이나 IP의 실패가 한도를 넘으면 429 `TOO_MANY_LOGIN_ATTEMPTS` + `Retry-After` |
 | `GET /api/auth/me` | 로그인 | 내 정보 |
 | `POST /api/broadcasts` | 로그인 | 등록 → 201 + Location, 상태 READY |
 | `GET /api/broadcasts?status=&ownerId=&page=&size=` | 공개 | 최신순, size ≤ 50, `PageResponse` |
@@ -152,13 +153,13 @@ stateDiagram-v2
 | `POST /api/broadcasts/{id}/viewer-token` | 공개 | LIVE만, 받기 전용 토큰 |
 | `POST /api/livekit/webhook` | LiveKit 서명 | room_finished · participant_left · egress_ended(녹화 완료) |
 | `GET /api/broadcasts/{id}/comments?before=&size=` | 공개 | 최신순 커서 `{items, hasNext, nextBefore}` |
-| `GET /api/broadcasts/{id}/comments/stream` | 공개 | SSE: `comment` · `comment-updated` · `comment-deleted` · `ended` |
+| `GET /api/broadcasts/{id}/comments/stream` | 공개 | SSE: `comment`, `comment-updated`, `comment-deleted`, `ended`. IP당 연결이 너무 많으면 429 `TOO_MANY_STREAMS` |
 | `PUT /api/broadcasts/{id}/thumbnail` | 소유자 · 방송 중 | 송출 화면 JPEG(300KB 이하). 스튜디오가 30초마다 올리고 방송마다 마지막 1장만 둔다 |
 | `GET /api/broadcasts/{id}/thumbnail` | 공개 | 목록 카드 썸네일(`image/jpeg`). 없으면 404, 카드는 방송자 아바타로 대신한다 |
 | `PUT /api/users/me/avatar` | 본인 | 프로필 이미지 JPEG(200KB 이하). 화면이 가운데 기준 256px 정사각형으로 줄여 보낸다 |
 | `DELETE /api/users/me/avatar` | 본인 | 프로필 이미지 삭제 |
 | `GET /api/users/{id}/avatar` | 공개 | 프로필 이미지(`image/jpeg`). 사용자 · 방송 소유자 응답의 `avatarUpdatedAt`을 버전으로 붙여 부른다 |
-| `POST /api/broadcasts/{id}/comments` | 로그인 | LIVE만 |
+| `POST /api/broadcasts/{id}/comments` | 로그인 | LIVE만. 너무 잦으면 429 `TOO_MANY_COMMENTS` + `Retry-After` |
 | `PATCH` · `DELETE /api/broadcasts/{id}/comments/{cid}` | 작성자(삭제는 + 방송 소유자) | |
 | `POST /api/broadcasts/{id}/donations/orders` | 로그인 · 남의 LIVE 방송 | 후원 주문(1천~100만 원) → orderId · clientKey (7.1절) |
 | `POST /api/donations/confirm` | 주문자 | 토스 승인 · 금액 대조 후 적립(같은 승인 반복 시 1회만) |
@@ -272,7 +273,9 @@ sequenceDiagram
 ### 5.5 댓글 실시간 전송
 
 - 작성 시 방송 행을 `FOR SHARE`로 잠가, 종료 커밋 뒤에 댓글이 생기지 않게 한다.
-- 이벤트는 `@TransactionalEventListener(AFTER_COMMIT)`로 커밋된 것만 SSE로 보낸다. 구독 목록은 메모리(`CommentStreams`), 30분 타임아웃, 20초 `:ping`, `retry: 3000`, `X-Accel-Buffering: no`.
+- 이벤트는 `@TransactionalEventListener(AFTER_COMMIT)`로 커밋된 것만 SSE로 보낸다. 구독 목록은 연결을 가진 서버의 메모리(`CommentStreams`), 30분 타임아웃, 20초 `:ping`, `retry: 3000`, `X-Accel-Buffering: no`.
+- 다른 서버의 시청자에게는 `BroadcastRelay`가 Redis Pub/Sub(`broadcast:{id}`)으로 전달한다. 자기가 발행한 메시지는 버려 한 번만 간다. 구독이 끊겼다 붙거나 발행에 실패했으면 시청자 연결을 닫아 목록을 다시 받게 한다([ADR 0014](adr/0014-relay-comment-events-with-redis-pubsub.md)).
+- 작성은 사용자마다 30초에 10번, 스트림은 IP마다 동시에 100개까지. 넘으면 429([ADR 0013](adr/0013-rate-limits-shared-in-redis.md)).
 - 종료 시 `ended` 이벤트를 보내고 스트림을 닫는다. 이미 종료된 방송을 구독하면 즉시 `ended`.
 - 프론트(`components/comment/`, `lib/comments.ts`): 상태는 **id를 키로 한 리듀서**(`first-page` · `older-page` · `upsert` · `edited` · `remove`). 내 POST 응답과 SSE로 돌아온 같은 댓글이 id로 합쳐져 한 번만 보인다. 표시는 id 오름차순(채팅 순서), 위쪽 "이전 댓글 더 보기"는 `before` 커서.
 - SSE는 LIVE일 때만 연결. 서버 오류로 끊겨도 자동으로 다시 연결한다(#46). 다시 붙으면 첫 페이지를 다시 받아 그 범위는 서버 스냅샷으로 교체(놓친 삭제 반영), 그보다 새 항목은 유지. `ended` 이벤트 → 연결 닫고 상세를 다시 불러 종료 화면으로.
@@ -399,9 +402,9 @@ sequenceDiagram
 
 ## 9. 알려진 한계
 
-- 유예 예약 · 댓글 SSE 구독은 서버 메모리에 있어 **서버 1대**를 전제로 한다. 여러 대로 늘리면 pub/sub(예: Redis)이 필요하다.
+- 여러 대로 늘리려면 `REDIS_URL`이 필요하다. 비어 있으면 댓글 전달과 요청 제한이 서버 안에서만 동작한다. 유예 예약은 메모리에 있고, 사라지면 1분 주기 정리가 마무리한다.
 - `start` 요청 중 화면을 떠나면 서버는 LIVE인데 방송자가 없을 수 있다 → `emptyTimeout`(2분) 뒤 `room_finished`로 ENDED.
-- 로그인 · 댓글 작성 · 댓글 SSE 구독에 요청 횟수 제한(rate limit)이 없다.
+- 회원가입에는 요청 횟수 제한이 없다. API 주소로 직접 부르면 IP 기준 제한을 피할 수 있다(ADR 0013).
 - 로그아웃은 쿠키만 지운다. 무상태 JWT라 이미 복사된 토큰은 만료(12시간)까지 유효하다.
 - 시스템 소리는 브라우저 · OS 제약(Windows Chrome/Edge만)을 따른다.
 - 세로 카메라 영상은 16:9 플레이어 안에 좌우 여백을 두고 표시된다.
