@@ -1,6 +1,8 @@
 package com.gy.live.donation;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -16,14 +18,20 @@ import jakarta.servlet.http.Cookie;
 import java.time.Duration;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.support.TransactionTemplate;
 
 @IntegrationTest
 class DonationControllerTest {
@@ -42,6 +50,9 @@ class DonationControllerTest {
 
 	@Autowired
 	JdbcTemplate jdbc;
+
+	@Autowired
+	TransactionTemplate tx;
 
 	Cookie owner;
 	Cookie donor;
@@ -269,6 +280,108 @@ class DonationControllerTest {
 	private Map<String, Object> row(String orderId) {
 		return jdbc.queryForMap("select status, payment_key, confirm_requested_at from donations where order_id = ?",
 				orderId);
+	}
+
+	private ResultActions endAndDelete(long broadcastId) throws Exception {
+		mockMvc.perform(post("/api/broadcasts/{id}/end", broadcastId).cookie(owner)).andExpect(status().isOk());
+		return mockMvc.perform(delete("/api/broadcasts/{id}", broadcastId).cookie(owner));
+	}
+
+	@Test
+	@DisplayName("적립된 후원이 있는 방송은 삭제할 수 없고 후원 기록이 남는다")
+	void broadcastWithDonationCannotBeDeleted() throws Exception {
+		long id = broadcast(true);
+		String done = orderId(id, 3000);
+		confirm(donor, "pk-" + UUID.randomUUID(), done, 3000).andExpect(status().isOk());
+		String pending = orderId(id, 1000);
+
+		endAndDelete(id).andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("BROADCAST_HAS_DONATIONS"));
+
+		assertThat(row(done)).containsEntry("status", "DONE");
+		assertThat(row(pending)).as("거절하면 승인 전 주문도 그대로").containsEntry("status", "PENDING");
+		mockMvc.perform(get("/api/broadcasts/{id}/donations", id)).andExpect(jsonPath("$.totalAmount").value(3000));
+	}
+
+	@Test
+	@DisplayName("승인 결과를 확인하는 중인 후원이 있어도 삭제할 수 없고, 나중에 적립된다")
+	void broadcastWithConfirmingDonationCannotBeDeleted() throws Exception {
+		long id = broadcast(true);
+		String orderId = orderId(id, 4000);
+		toss.mode(FakeTossPaymentsClient.Mode.TIMEOUT_AFTER_APPROVE);
+		confirm(donor, "pk-" + UUID.randomUUID(), orderId, 4000).andExpect(status().isGatewayTimeout());
+
+		endAndDelete(id).andExpect(status().isConflict())
+				.andExpect(jsonPath("$.code").value("BROADCAST_HAS_DONATIONS"));
+
+		donationService.reconcileConfirming(Duration.ZERO);
+		assertThat(row(orderId)).containsEntry("status", "DONE");
+	}
+
+	@Test
+	@DisplayName("승인 전 주문만 있는 방송은 주문과 함께 삭제된다")
+	void broadcastWithOnlyPendingOrderIsDeleted() throws Exception {
+		long id = broadcast(true);
+		String orderId = orderId(id, 1000);
+
+		endAndDelete(id).andExpect(status().isNoContent());
+
+		assertThat(jdbc.queryForObject("select count(*) from donations where order_id = ?", Integer.class, orderId))
+				.isZero();
+		// 지워진 주문은 승인하지 않으므로 돈이 빠져나가지 않는다
+		confirm(donor, "pk-late", orderId, 1000).andExpect(status().isNotFound());
+		assertThat(toss.calls()).isZero();
+	}
+
+	@Test
+	@DisplayName("삭제하는 순간 승인을 시작한 후원도 지우지 않는다")
+	void confirmStartedDuringDeleteIsKept() throws Exception {
+		long id = broadcast(true);
+		String orderId = orderId(id, 1000);
+		mockMvc.perform(post("/api/broadcasts/{id}/end", id).cookie(owner)).andExpect(status().isOk());
+
+		try (ExecutorService pool = Executors.newSingleThreadExecutor()) {
+			Future<Integer> deleted = tx.execute(status -> {
+				// 승인 시작 표시를 아직 커밋하지 않은 상태에서 삭제가 들어온다
+				jdbc.update("update donations set status = 'CONFIRMING', payment_key = ?, confirm_requested_at = now() "
+						+ "where order_id = ?", "pk-" + orderId, orderId);
+				Future<Integer> request = pool.submit(() -> mockMvc
+						.perform(delete("/api/broadcasts/{id}", id).cookie(owner)).andReturn().getResponse().getStatus());
+				awaitDeleteBlocked();
+				return request;
+			});
+			assertThat(deleted.get(10, TimeUnit.SECONDS)).isEqualTo(409);
+		}
+		assertThat(row(orderId)).containsEntry("status", "CONFIRMING");
+	}
+
+	private void awaitDeleteBlocked() {
+		long deadline = System.currentTimeMillis() + 5_000;
+		while (System.currentTimeMillis() < deadline) {
+			// 통계 뷰는 트랜잭션 안에서 처음 읽은 값을 계속 돌려주므로 매번 비운다
+			jdbc.execute("select pg_stat_clear_snapshot()");
+			Integer waiting = jdbc.queryForObject("select count(*) from pg_stat_activity where wait_event_type = 'Lock' "
+					+ "and query ilike '%donations%' and pid <> pg_backend_pid()", Integer.class);
+			if (waiting != null && waiting > 0) {
+				return;
+			}
+			try {
+				Thread.sleep(20);
+			} catch (InterruptedException e) {
+				throw new IllegalStateException(e);
+			}
+		}
+		throw new AssertionError("삭제가 후원 행 잠금을 기다리지 않았다");
+	}
+
+	@Test
+	@DisplayName("DB도 후원이 남은 방송의 삭제를 막는다")
+	void databaseKeepsDonations() throws Exception {
+		long id = broadcast(true);
+		orderId(id, 1000);
+
+		assertThatThrownBy(() -> jdbc.update("delete from broadcasts where id = ?", id))
+				.isInstanceOf(DataIntegrityViolationException.class);
 	}
 
 	@Test

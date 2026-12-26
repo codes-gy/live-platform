@@ -2,6 +2,7 @@ package com.gy.live.broadcast;
 
 import com.gy.live.broadcast.dto.BroadcastInfoRequest;
 import com.gy.live.broadcast.dto.BroadcastResponse;
+import com.gy.live.donation.DonationRepository;
 import com.gy.live.global.error.BusinessException;
 import com.gy.live.global.error.ErrorCode;
 import com.gy.live.global.web.PageResponse;
@@ -19,10 +20,13 @@ public class BroadcastService {
 
 	private final BroadcastRepository broadcastRepository;
 	private final UserRepository userRepository;
+	private final DonationRepository donationRepository;
 
-	public BroadcastService(BroadcastRepository broadcastRepository, UserRepository userRepository) {
+	public BroadcastService(BroadcastRepository broadcastRepository, UserRepository userRepository,
+			DonationRepository donationRepository) {
 		this.broadcastRepository = broadcastRepository;
 		this.userRepository = userRepository;
+		this.donationRepository = donationRepository;
 	}
 
 	@Transactional
@@ -53,10 +57,18 @@ public class BroadcastService {
 		return BroadcastResponse.from(broadcast);
 	}
 
+	/**
+	 * 돈이 오갔거나(DONE) 오갔을 수 있는(CONFIRMING) 후원이 있으면 삭제하지 않는다.
+	 * 승인 전 주문을 먼저 지우고 나서 확인해야, 그 사이 승인을 시작한 주문을 놓치지 않는다(거절하면 함께 롤백).
+	 */
 	@Transactional
 	public void delete(Long userId, Long broadcastId) {
 		Broadcast broadcast = lockOwned(userId, broadcastId);
 		broadcast.checkDeletable();
+		donationRepository.deletePending(broadcastId);
+		if (donationRepository.existsByBroadcastId(broadcastId)) {
+			throw new BusinessException(ErrorCode.BROADCAST_HAS_DONATIONS);
+		}
 		broadcastRepository.delete(broadcast);
 	}
 

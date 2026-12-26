@@ -55,6 +55,10 @@ public class Broadcast {
 	@Column(insertable = false, updatable = false)
 	private Instant thumbnailUpdatedAt;
 
+	/** 방송자가 마지막으로 나가거나 들어온 시각. 웹훅이 직접 SQL로 바꾸고, 엔티티 저장은 덮어쓰지 않는다. */
+	@Column(insertable = false, updatable = false)
+	private Instant broadcasterPresenceChangedAt;
+
 	protected Broadcast() {
 	}
 
@@ -107,6 +111,11 @@ public class Broadcast {
 			throw new BusinessException(status == BroadcastStatus.ENDED
 					? ErrorCode.BROADCAST_ENDED : ErrorCode.BROADCAST_NOT_LIVE);
 		}
+	}
+
+	/** since 뒤에 방송자가 다시 들어오거나 나갔는지. 그랬으면 since에 시작한 유예는 더 이상 유효하지 않다. */
+	public boolean broadcasterMovedAfter(Instant since) {
+		return broadcasterPresenceChangedAt != null && broadcasterPresenceChangedAt.isAfter(since);
 	}
 
 	public void checkDeletable() {

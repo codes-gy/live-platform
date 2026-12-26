@@ -12,7 +12,7 @@ erDiagram
     users ||--o{ broadcasts : "소유"
     users ||--o{ comments : "작성"
     broadcasts ||--o{ comments : "포함 (ON DELETE CASCADE)"
-    broadcasts ||--o{ donations : "후원 (ON DELETE CASCADE)"
+    broadcasts ||--o{ donations : "후원 (남은 후원이 있으면 삭제 거절, V10)"
     users ||--o{ donations : "후원자"
     broadcasts ||--o{ recordings : "녹화 (ON DELETE CASCADE)"
 
@@ -31,6 +31,7 @@ erDiagram
         varchar status "CHECK READY|LIVE|ENDED"
         timestamptz started_at
         timestamptz ended_at
+        timestamptz broadcaster_presence_changed_at "V11, 방송자가 마지막으로 드나든 시각"
         timestamptz created_at
         timestamptz updated_at
     }
@@ -100,6 +101,7 @@ stateDiagram-v2
 ```
 
 - 전이 규칙은 엔티티 `Broadcast`에만 있다: `start()`(READY→LIVE), `end()`(LIVE→ENDED), `checkLive()`, `checkDeletable()`. 어긋나면 409(`BROADCAST_ALREADY_LIVE` · `BROADCAST_NOT_LIVE` · `BROADCAST_ENDED` · `BROADCAST_LIVE_CANNOT_DELETE`).
+- 적립됐거나(DONE) 승인 결과를 확인하는 중(CONFIRMING)인 후원이 있는 방송은 삭제하지 않는다(409 `BROADCAST_HAS_DONATIONS`). 승인 전 주문만 있으면 주문과 함께 지운다. DB 외래 키도 CASCADE가 아니라 거절이다(V10).
 - 상태 변경은 `findForUpdateById`(비관적 잠금)로 직렬화한다. 소유자 종료와 웹훅 종료가 동시에 와도 한 번만 ENDED가 된다. 정보 수정 · 삭제도 같은 행 잠금을 잡아 시작 · 종료와 겹쳐도 변경이 사라지지 않는다(#46).
 - 종료는 모두 `BroadcastLiveService.endLocked()` 한 곳을 지나며 `BroadcastEndedEvent`를 발행한다. 종료 경로가 몇 개든 후처리(댓글 SSE `ended`)는 한 곳에서 걸린다.
 - 종료 API는 멱등이다. 이미 ENDED면 200을 그대로 돌려준다.
@@ -146,7 +148,7 @@ stateDiagram-v2
 | `POST /api/broadcasts` | 로그인 | 등록 → 201 + Location, 상태 READY |
 | `GET /api/broadcasts?status=&ownerId=&page=&size=` | 공개 | 최신순, size ≤ 50, `PageResponse` |
 | `GET /api/broadcasts/{id}` | 공개 | 상세 |
-| `PATCH` · `DELETE /api/broadcasts/{id}` | 소유자 | 수정 · 삭제(LIVE 삭제 409) |
+| `PATCH` · `DELETE /api/broadcasts/{id}` | 소유자 | 수정 · 삭제(LIVE이거나 후원을 받은 방송은 삭제 409) |
 | `POST /api/broadcasts/{id}/start` | 소유자 | READY→LIVE, 방 생성, 송출 토큰 |
 | `POST /api/broadcasts/{id}/publisher-token` | 소유자 | LIVE 재접속용 송출 토큰 |
 | `POST /api/broadcasts/{id}/end` | 소유자 | LIVE→ENDED, 방 삭제(멱등) |
@@ -268,6 +270,7 @@ sequenceDiagram
 ```
 
 - 유예 예약은 메모리 스케줄러라 서버가 재시작되면 사라진다. 이 경우 LiveKit의 `emptyTimeout`(2분) · `departureTimeout`(1분)으로 방이 닫히며 오는 `room_finished`와, 1분마다 LIVE 방송을 LiveKit 참가자와 대조하는 `LiveReconcileScheduler`(#34)가 안전망이다. 웹훅이 유실돼도 방송자가 없으면 유예 뒤 ENDED가 된다.
+- 유예는 마지막으로 나간 때부터 센다. 방송자가 나가거나(`participant_left`) 들어올 때(`participant_joined`) 시각을 `broadcaster_presence_changed_at`에 남기고, 유예가 끝났을 때 그 뒤에 드나든 기록이 있으면 끝내지 않는다. 그래서 돌아왔다가 다시 나가도 앞선 예약이 방송을 일찍 끝내지 않는다. 웹훅을 받는 서버가 매번 달라도 되게 DB에 둔다.
 - 웹훅은 중복 · 순서 뒤바뀜에도 안전하다(상태 전이가 LIVE일 때만 일어남).
 
 ### 5.5 댓글 실시간 전송

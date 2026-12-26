@@ -13,9 +13,11 @@ import com.gy.live.livekit.LiveKitTokenIssuer;
 import com.gy.live.livekit.RoomNames;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -122,7 +124,7 @@ public class BroadcastLiveService {
 
 	/** 웹훅 room_finished: 방이 닫혔는데(방송자가 안 돌아옴, 아무도 안 들어옴) 아직 LIVE면 종료로 맞춘다. */
 	public void onRoomFinished(String roomName) {
-		RoomNames.broadcastIdOf(roomName).ifPresent(id -> endBySystem(id, "방 종료"));
+		RoomNames.broadcastIdOf(roomName).ifPresent(id -> endBySystem(id, "방 종료", b -> true));
 	}
 
 	/**
@@ -133,8 +135,20 @@ public class BroadcastLiveService {
 		if (!RoomNames.isBroadcaster(identity)) {
 			return;
 		}
-		RoomNames.broadcastIdOf(roomName).ifPresent(id ->
-				scheduler.schedule(() -> endIfBroadcasterGone(id, identity), Instant.now().plus(broadcasterGrace)));
+		RoomNames.broadcastIdOf(roomName).ifPresent(id -> {
+			Instant leftAt = now();
+			if (broadcastRepository.touchBroadcasterPresence(id, leftAt) > 0) {
+				scheduler.schedule(() -> endIfBroadcasterGone(id, identity, leftAt), leftAt.plus(broadcasterGrace));
+			}
+		});
+	}
+
+	/** 웹훅 participant_joined(방송자): 돌아왔으니 앞선 이탈의 유예를 무효로 한다. 다시 나가면 그때부터 새로 센다. */
+	public void onParticipantJoined(String roomName, String identity) {
+		if (!RoomNames.isBroadcaster(identity)) {
+			return;
+		}
+		RoomNames.broadcastIdOf(roomName).ifPresent(id -> broadcastRepository.touchBroadcasterPresence(id, now()));
 	}
 
 	/**
@@ -169,16 +183,23 @@ public class BroadcastLiveService {
 			return;
 		}
 		String identity = RoomNames.broadcasterIdentity(live.ownerId());
+		Instant absentSince = now();
 		scheduler.schedule(() -> {
 			try {
-				endIfBroadcasterGone(live.id(), identity);
+				endIfBroadcasterGone(live.id(), identity, absentSince);
 			} finally {
 				recheckPending.remove(live.id());
 			}
-		}, Instant.now().plus(broadcasterGrace));
+		}, absentSince.plus(broadcasterGrace));
 	}
 
-	void endIfBroadcasterGone(Long broadcastId, String identity) {
+	/** DB(마이크로초)에 저장한 시각과 비교하므로 같은 단위로 자른다. */
+	private static Instant now() {
+		return Instant.now().truncatedTo(ChronoUnit.MICROS);
+	}
+
+	/** absentSince부터 센 유예가 끝났을 때 부른다. 그 뒤에 방송자가 드나들었으면 새 유예가 따로 있으므로 끝내지 않는다. */
+	void endIfBroadcasterGone(Long broadcastId, String identity, Instant absentSince) {
 		String roomName = RoomNames.of(broadcastId);
 		try {
 			if (roomClient.hasParticipant(roomName, identity)) {
@@ -189,15 +210,16 @@ public class BroadcastLiveService {
 			log.warn("방송자 재접속 확인 실패: broadcast={}", broadcastId, e);
 			return;
 		}
-		if (endBySystem(broadcastId, "방송자 이탈")) {
+		if (endBySystem(broadcastId, "방송자 이탈", b -> !b.broadcasterMovedAfter(absentSince))) {
 			closeRoomQuietly(roomName);
 		}
 	}
 
 	/** @return 이번 호출로 종료했으면 true */
-	private boolean endBySystem(Long broadcastId, String reason) {
+	private boolean endBySystem(Long broadcastId, String reason, Predicate<Broadcast> condition) {
 		Boolean ended = tx.execute(status -> broadcastRepository.findForUpdateById(broadcastId)
 				.filter(b -> b.getStatus() == BroadcastStatus.LIVE)
+				.filter(condition)
 				.map(b -> {
 					endLocked(b);
 					return true;

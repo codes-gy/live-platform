@@ -25,6 +25,7 @@ public enum ErrorCode {
 	BROADCAST_NOT_LIVE(HttpStatus.CONFLICT, "방송 중이 아닙니다."),
 	BROADCAST_ENDED(HttpStatus.CONFLICT, "이미 종료된 방송입니다."),
 	BROADCAST_LIVE_CANNOT_DELETE(HttpStatus.CONFLICT, "방송 중에는 삭제할 수 없습니다. 방송을 먼저 종료해 주세요."),
+	BROADCAST_HAS_DONATIONS(HttpStatus.CONFLICT, "후원을 받은 방송은 후원 기록을 남기기 위해 삭제할 수 없습니다."),
 
 	THUMBNAIL_NOT_FOUND(HttpStatus.NOT_FOUND, "썸네일이 없습니다."),
 	INVALID_THUMBNAIL(HttpStatus.BAD_REQUEST, "썸네일은 300KB 이하의 JPEG만 올릴 수 있습니다."),
