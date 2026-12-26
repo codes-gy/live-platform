@@ -1,6 +1,6 @@
 plugins {
 	java
-	id("org.springframework.boot") version "4.1.2"
+	id("org.springframework.boot") version "4.2.1"
 	id("io.spring.dependency-management") version "1.1.7"
 }
 
@@ -40,10 +40,10 @@ dependencies {
 	implementation("io.lettuce:lettuce-core")
 
 	// 스트리밍: LiveKit 접속 토큰 발급 · RoomService · Egress(녹화) · 웹훅 검증
-	implementation("io.livekit:livekit-server:0.17.0")
+	implementation("io.livekit:livekit-server:0.17.1")
 
 	// API 문서
-	implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.0")
+	implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.3.0")
 	testImplementation("org.springframework.boot:spring-boot-starter-actuator-test")
 	testImplementation("org.springframework.boot:spring-boot-starter-data-jpa-test")
 	testImplementation("org.springframework.boot:spring-boot-starter-flyway-test")
