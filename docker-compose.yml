@@ -11,6 +11,12 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql
 
+  # 여러 서버가 함께 쓰는 요청 제한과 댓글 이벤트 전달(REDIS_URL=redis://localhost:6379). 비우면 백엔드가 메모리로 동작한다
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
   # 선택: LiveKit Cloud 없이 로컬에서 송출 · 시청을 시험할 때 (docker compose --profile livekit up -d)
   # --dev 모드의 공개 개발용 키: LIVEKIT_API_KEY=devkey, LIVEKIT_API_SECRET=secret, LIVEKIT_URL=ws://localhost:7880
   livekit:

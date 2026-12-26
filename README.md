@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/codes-gy/live-platform/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/codes-gy/live-platform/actions/workflows/ci.yml)
 
-> PC 화면 공유 · 휴대폰 카메라 라이브를 다른 기기에서 로그인 없이 시청하는 서비스를 Heroku에 상시 운영하고, 권한 · 방송 상태 전이 · 웹훅 · 중복 결제 승인을 백엔드 테스트 171개와 CI 브라우저 E2E 4개로 검증합니다.
+> PC 화면 공유와 휴대폰 카메라 라이브를 다른 기기에서 로그인 없이 시청하는 서비스를 Heroku에 상시 운영하고, 권한, 방송 상태 전이, 웹훅, 중복 결제 승인을 백엔드 테스트 192개와 CI 브라우저 E2E 4개로 검증합니다.
 
 PC 화면 공유나 휴대폰 카메라로 라이브 방송을 송출하고, 다른 기기에서 로그인 없이 실시간으로 시청하는 웹 서비스입니다.
 
@@ -37,6 +37,8 @@ PC 화면 공유나 휴대폰 카메라로 라이브 방송을 송출하고, 다
 | 3시간 시간 한도로 끝난 녹화(`LIMIT_REACHED`)는 파일이 올라가도 실패 처리 | LiveKit 문서대로 파일 결과가 있으면 `READY` ([ADR 0010](docs/adr/0010-recording-stale-after-from-egress-limits.md)) | `RecordingReconcileTest` 3개 추가, 수정 전 2개 실패 ([기록](docs/troubleshooting/recording-limit-reached-and-stale-after.md)) |
 | 방송 · 시청자 수, 후원 승인 실패를 운영 중에 볼 방법이 없음 | Actuator Prometheus 지표(`METRICS_TOKEN` Bearer로만 열림) + JSON(ECS) 구조화 로그 ([ADR 0011](docs/adr/0011-prometheus-metrics-and-structured-logs.md)) | `ObservabilityTest` 4개(수정 전 4개 실패), 로컬 LiveKit으로 띄운 서버에서 `live_broadcasts_live 1.0` · JSON 로그 확인 ([기록](docs/troubleshooting/no-runtime-metrics.md)) |
 | 브라우저 E2E가 LiveKit 키 · 띄워 둔 서버가 필요해 CI에서 안 돎 | 로컬 LiveKit(`--dev`) · 백엔드 · 프론트 · Playwright 컨테이너 구성 + CI `e2e` 작업 ([ADR 0012](docs/adr/0012-e2e-in-ci-with-local-livekit.md)) | 로컬 Docker 4개 통과(31.4초), CI 4개 통과(14.5초) ([기록](docs/troubleshooting/e2e-not-in-ci.md)) |
+| 서버를 2대로 늘리면 다른 서버의 시청자가 댓글과 종료를 못 받음 | 커밋 뒤 Redis Pub/Sub으로 전달하고, 놓쳤을 수 있으면 연결을 닫아 목록을 다시 받게 함 ([ADR 0014](docs/adr/0014-relay-comment-events-with-redis-pubsub.md)) | `MultiServerTest`: 앱 두 개를 띄워 작성, 수정, 삭제, 종료를 한 번씩만 수신 |
+| 로그인 대입과 댓글 도배에 제한이 없음 | 로그인 실패(계정, IP)와 댓글(사용자)을 Redis에서 합쳐 세고 429 + `Retry-After` ([ADR 0013](docs/adr/0013-rate-limits-shared-in-redis.md)) | 서버 두 대에 동시 40번 로그인하면 10번만 확인, Redis가 멈춰도 서버별로 계속 제한(`RedisOutageTest`) |
 | 자체 호스팅 compose로 띄우면 후원 503 · 녹화 꺼짐 | `docker-compose.prod.yml`에 `TOSS_*` · `R2_*` 선택 전달 | `docker compose config`로 전달 확인 ([기록](docs/troubleshooting/self-host-compose-missing-env.md)) |
 
 ## 주요 기능
@@ -127,8 +129,9 @@ PC 화면 공유나 휴대폰 카메라로 라이브 방송을 송출하고, 다
 | Backend | Java 25, Spring Boot 4.1, Spring Security(JWT HttpOnly 쿠키), Spring Data JPA, PostgreSQL 18, Flyway, springdoc(Swagger) | 인증 · 인가 · 방송 상태 관리 · LiveKit 제어를 한 서버에 모음. HttpOnly 쿠키라 XSS로 토큰을 읽을 수 없음 |
 | Frontend | Next.js 16 (App Router), React 19, TypeScript, Tailwind CSS 4 | `/api` rewrites로 백엔드와 같은 출처를 만들어 쿠키 인증 · CORS를 단순하게 유지 |
 | Streaming | LiveKit (WebRTC SFU) — `livekit-client`, `@livekit/components-react`, `livekit-server` Java SDK | 미디어 서버를 직접 운영하지 않고 저지연 1:N 송출, 화면 공유 소리 · 모바일 브라우저 지원이 SDK에 있음. P2P는 시청자 수 한계, RTMP/HLS는 지연이 수 초 |
+| 서버 간 공유 | Redis(Spring Data Redis, 선택) | 요청 제한 횟수와 댓글 이벤트를 여러 서버가 함께 씀. 없으면 서버 메모리로 동작 |
 | Payment · Storage | 토스페이먼츠(테스트 모드), Cloudflare R2 | 선택 기능(도네이션 · 녹화). R2는 S3 호환이라 서명 주소로 비공개 재생 |
-| Test | JUnit 5, Testcontainers(PostgreSQL), MockMvc — 171개, Vitest(프론트 단위 41개), Playwright(E2E 4개, CI에서는 로컬 LiveKit 컨테이너) | 실제 PostgreSQL로 통합 테스트, LiveKit · 토스 · R2는 가짜 구현으로 대체. 프론트 순수 로직은 브라우저 없이 Vitest로 |
+| Test | JUnit 5, Testcontainers(PostgreSQL, Redis), MockMvc 192개, Vitest(프론트 단위 41개), Playwright(E2E 4개, CI에서는 로컬 LiveKit 컨테이너) | 실제 PostgreSQL로 통합 테스트, LiveKit, 토스, R2는 가짜 구현으로 대체. 프론트 순수 로직은 브라우저 없이 Vitest로 |
 | Infra | Heroku(컨테이너), Neon(PostgreSQL), LiveKit Cloud, GitHub Actions(CI) | HTTPS 자동(카메라 · 화면 공유는 보안 컨텍스트 필요), DB를 앱 밖에 두어 앱을 다시 만들어도 데이터 유지 |
 
 자세한 비교는 [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) 1절과 [`docs/DESIGN.md`](docs/DESIGN.md) 8절을 참고하세요.
@@ -177,6 +180,8 @@ cp .env.example .env    # 값 설명은 파일 안 주석 참고
 | `COOKIE_SECURE` | HTTPS에서만 쿠키 전송 | 로컬 `false`, 운영 `true` |
 | `CORS_ALLOWED_ORIGINS` | 허용할 프론트 주소 | `http://localhost:3000` |
 | `LIVEKIT_URL` · `LIVEKIT_API_KEY` · `LIVEKIT_API_SECRET` | LiveKit 서버 | 아래 둘 중 하나 |
+| `REDIS_URL` | 여러 서버가 함께 쓰는 요청 제한과 댓글 전달(선택) | 비어 있으면 서버 메모리로 동작(1대 기준) |
+| `TRUSTED_PROXIES` | 백엔드 앞에서 `X-Forwarded-For`를 붙이는 프록시 수(ADR 0013) | `2`(Heroku 구성) |
 | `TOSS_CLIENT_KEY` · `TOSS_SECRET_KEY` | 도네이션(토스페이먼츠 테스트 키, 선택) | 비어 있으면 후원 API가 503 |
 | `R2_ACCOUNT_ID` · `R2_ACCESS_KEY_ID` · `R2_SECRET_ACCESS_KEY` · `R2_BUCKET` | 녹화 저장소(Cloudflare R2, 선택) | 비어 있으면 녹화 없이 방송만 |
 | `METRICS_TOKEN` | 운영 지표 `/actuator/prometheus` 접근 Bearer 토큰(선택) | 비어 있으면 지표 주소 닫힘 |
@@ -189,7 +194,7 @@ LiveKit은 둘 중 하나를 고릅니다.
 
 ### 2. 실행
 ```bash
-docker compose up -d                       # PostgreSQL (+ --profile livekit 이면 로컬 LiveKit)
+docker compose up -d                       # PostgreSQL, Redis (+ --profile livekit 이면 로컬 LiveKit)
 
 cd backend
 set -a; . ../.env; set +a                  # 환경변수 불러오기
@@ -205,7 +210,7 @@ npm run dev                                # http://localhost:3000
 ## 테스트 실행 방법
 
 ```bash
-(cd backend && ./gradlew test)                 # 171개, Testcontainers가 PostgreSQL을 띄움 → Docker 실행 필요
+(cd backend && ./gradlew test)                 # 192개, Testcontainers가 PostgreSQL과 Redis를 띄움, Docker 실행 필요
 (cd frontend && npm run lint && npm test && npm run build)   # npm test = Vitest 단위 테스트 41개
 docker compose -f docker-compose.e2e.yml up --build --abort-on-container-exit --exit-code-from e2e   # 브라우저 E2E를 외부 서비스 없이(로컬 LiveKit) 한 번에, CI와 같은 명령
 docker compose -f docker-compose.e2e.yml down -v
@@ -232,8 +237,10 @@ scripts/self-host.sh up                    # 대안: 한 대에서 DB까지 Dock
 | Neon | PostgreSQL | 표준 PostgreSQL이라 `DB_URL`만 바꾸면 어떤 PostgreSQL로도 옮길 수 있습니다(스키마는 Flyway가 생성) |
 
 ## 알려진 한계
-- 방송자 이탈 유예와 댓글 SSE 구독은 서버 메모리에 있어 **서버 1대** 기준입니다(여러 대면 Redis pub/sub 필요). 유예 예약이 재시작으로 사라져도 1분 주기 점검이 정리합니다.
-- 로그인 · 댓글 · 댓글 스트림(SSE)에 요청 횟수 제한(rate limit)이 없습니다.
+- 서버를 2대 이상으로 늘리려면 `REDIS_URL`이 필요합니다. 운영은 아직 Redis 없이 서버 1대라 요청 제한을 서버 메모리로 셉니다(재시작하면 초기화).
+- 방송자 이탈 유예 예약은 웹훅을 받은 서버의 메모리에 있습니다. 재시작으로 사라지면 1분 주기 점검이 정리합니다.
+- 로그인은 계정마다 15분에 10번, IP마다 100번 틀리면 막힙니다. 남이 일부러 틀려도 그 계정은 최대 15분 로그인할 수 없습니다. 회원가입에는 제한이 없습니다.
+- API 주소로 직접 부르면 `X-Forwarded-For`를 꾸며 IP 기준 제한을 피할 수 있습니다. 계정 기준 제한은 그대로 걸립니다(ADR 0013).
 - 로그아웃은 쿠키를 지웁니다. 무상태 JWT라 이미 복사해 둔 토큰은 만료(12시간)까지 유효합니다.
 - 시청자 수는 3초 간격으로 갱신되어 몇 초 늦을 수 있습니다.
 - 세로 카메라 영상은 16:9 플레이어 안에 좌우 여백을 두고 표시됩니다.

@@ -1,7 +1,9 @@
 package com.gy.live.global.error;
 
+import com.gy.live.global.ratelimit.RateLimitedException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -19,6 +21,14 @@ public class GlobalExceptionHandler {
 	@ExceptionHandler(BusinessException.class)
 	ResponseEntity<ErrorResponse> handleBusiness(BusinessException e) {
 		return respond(e.errorCode(), e.errorCode().message());
+	}
+
+	@ExceptionHandler(RateLimitedException.class)
+	ResponseEntity<ErrorResponse> handleRateLimited(RateLimitedException e) {
+		return ResponseEntity.status(e.errorCode().status())
+				.header(HttpHeaders.RETRY_AFTER, String.valueOf(e.retryAfterSeconds()))
+				.contentType(MediaType.APPLICATION_JSON)
+				.body(ErrorResponse.of(e.errorCode(), e.userMessage()));
 	}
 
 	@ExceptionHandler(MethodArgumentNotValidException.class)

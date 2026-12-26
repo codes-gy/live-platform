@@ -3,10 +3,12 @@ package com.gy.live.auth;
 import com.gy.live.auth.dto.LoginRequest;
 import com.gy.live.auth.dto.MeResponse;
 import com.gy.live.auth.dto.SignupRequest;
+import com.gy.live.global.ratelimit.ClientIp;
 import com.gy.live.global.security.AuthCookies;
 import com.gy.live.global.security.JwtProvider;
 import com.gy.live.global.security.LoginUser;
 import com.gy.live.user.User;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -25,11 +27,14 @@ public class AuthController {
 	private final AuthService authService;
 	private final JwtProvider jwtProvider;
 	private final AuthCookies authCookies;
+	private final ClientIp clientIp;
 
-	public AuthController(AuthService authService, JwtProvider jwtProvider, AuthCookies authCookies) {
+	public AuthController(AuthService authService, JwtProvider jwtProvider, AuthCookies authCookies,
+			ClientIp clientIp) {
 		this.authService = authService;
 		this.jwtProvider = jwtProvider;
 		this.authCookies = authCookies;
+		this.clientIp = clientIp;
 	}
 
 	/** 가입과 동시에 로그인 상태로 만든다. */
@@ -39,8 +44,8 @@ public class AuthController {
 	}
 
 	@PostMapping("/login")
-	public ResponseEntity<MeResponse> login(@Valid @RequestBody LoginRequest request) {
-		return withToken(HttpStatus.OK, authService.login(request));
+	public ResponseEntity<MeResponse> login(@Valid @RequestBody LoginRequest request, HttpServletRequest http) {
+		return withToken(HttpStatus.OK, authService.login(request, clientIp.of(http)));
 	}
 
 	@PostMapping("/logout")

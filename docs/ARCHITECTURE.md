@@ -40,12 +40,15 @@ flowchart LR
     end
 
     DB[("PostgreSQL<br/>users · broadcasts · comments<br/>donations · recordings")]
+    RD[("Redis (선택)<br/>요청 제한, 댓글 이벤트")]
     LK["LiveKit Cloud<br/>(WebRTC SFU)"]
 
     Streamer -- HTTPS --> Pages
     Viewer -- HTTPS --> Pages
     Pages --> Rewrite --> Sec --> API
     API --> DB
+    API -- "횟수 확인, 이벤트 발행" --> RD
+    RD -. 다른 서버의 이벤트 .-> SSE
     SSE -. 댓글 이벤트 .-> Viewer
     API -- "RoomService<br/>CreateRoom · DeleteRoom · 참가자 조회" --> LK
     LK -- "웹훅 (서명 JWT)<br/>room_finished · participant_left" --> Hook
@@ -101,7 +104,7 @@ live-platform/
 ```
 com.gy.live
 ├── auth/            회원가입 · 로그인 · 로그아웃 · 내 정보
-│   ├── AuthController, AuthService
+│   ├── AuthController, AuthService, LoginAttemptLimiter(계정과 IP별 로그인 실패 제한)
 │   └── dto/
 ├── user/            User 엔티티 · UserRepository
 │   └── avatar/      프로필 사진 저장 · 조회
@@ -119,7 +122,9 @@ com.gy.live
 ├── comment/         방송별 댓글 + SSE
 │   ├── CommentController, CommentService, CommentRepository, Comment
 │   ├── CommentEvent       커밋 뒤(AFTER_COMMIT) SSE로 전파
-│   └── CommentStreams     방송별 SseEmitter 구독 목록(메모리)
+│   ├── CommentStreams     방송별 SseEmitter 구독 목록(이 서버에 붙은 연결)
+│   ├── BroadcastRelay     다른 서버와 이벤트 주고받기(Redis Pub/Sub, ADR 0014)
+│   └── StreamSlots        접속 IP당 동시 스트림 수 제한
 ├── donation/        도네이션(#12, 토스페이먼츠 테스트 모드)
 │   ├── Donation(주문 겸 결과, PENDING → CONFIRMING → DONE), DonationReconcileScheduler, DonationController, DonationService, DonationRepository
 │   └── toss/        TossPaymentsClient (인터페이스) ← HttpTossPaymentsClient (테스트는 Fake로 대체)
@@ -135,7 +140,9 @@ com.gy.live
 │   ├── RoomNames              방 · 참가자 이름 규칙
 │   └── LiveKitConfig, LiveKitException
 └── global/
-    ├── config/     AppProperties(app.*), PasswordConfig
+    ├── config/     AppProperties(app.*), LimitProperties(app.limit.*), PasswordConfig
+    ├── ratelimit/  RateLimiter(고정 창), ClientIp(X-Forwarded-For 해석), RateLimitedException(429 + Retry-After), ADR 0013
+    ├── redis/      RedisConfig(REDIS_URL이 있을 때만), SharedRedis(못 쓰면 서버 메모리로)
     ├── security/   SecurityConfig, JwtProvider, JwtAuthenticationFilter, AuthCookies, LoginUser, SecurityErrorHandlers
     ├── error/      ErrorCode, BusinessException, ErrorResponse{code,message}, GlobalExceptionHandler
     ├── metrics/    LiveMetrics(방송 수 · 시청자 수 · 후원 승인 실패 → /actuator/prometheus, ADR 0011)
@@ -246,6 +253,8 @@ flowchart LR
 | `JWT_SECRET` · `JWT_ACCESS_TOKEN_TTL` | 개발용 문자열 · `12h` | 인증 토큰 |
 | `COOKIE_SECURE` | `false` | 운영(HTTPS)에서는 `true` |
 | `CORS_ALLOWED_ORIGINS` | `http://localhost:3000` | 직접 호출 허용 출처 |
+| `REDIS_URL` | 비어 있음 | 여러 서버가 함께 쓰는 요청 제한과 댓글 전달. 비어 있으면 서버 메모리로 동작 |
+| `TRUSTED_PROXIES` | `2` | 백엔드 앞에서 `X-Forwarded-For` 끝에 주소를 붙이는 프록시 수(ADR 0013) |
 | `LIVEKIT_URL` · `LIVEKIT_API_KEY` · `LIVEKIT_API_SECRET` | 비어 있음 | 비어 있으면 라이브 API가 503 `LIVEKIT_NOT_CONFIGURED` |
 | `TOSS_CLIENT_KEY` · `TOSS_SECRET_KEY` | 비어 있음 | 토스페이먼츠 테스트 키. 비어 있으면 후원 주문 · 승인 API가 503 `PAYMENT_NOT_CONFIGURED` |
 | `R2_ACCOUNT_ID` · `R2_ACCESS_KEY_ID` · `R2_SECRET_ACCESS_KEY` · `R2_BUCKET` | 비어 있음 | Cloudflare R2. 비어 있으면 녹화를 시도하지 않고 방송만 한다 |
