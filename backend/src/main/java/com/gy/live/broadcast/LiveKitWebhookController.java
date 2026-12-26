@@ -38,6 +38,8 @@ public class LiveKitWebhookController {
 			case "room_finished" -> liveService.onRoomFinished(event.getRoom().getName());
 			case "participant_left" ->
 					liveService.onParticipantLeft(event.getRoom().getName(), event.getParticipant().getIdentity());
+			case "participant_joined" ->
+					liveService.onParticipantJoined(event.getRoom().getName(), event.getParticipant().getIdentity());
 			case "egress_ended" -> recordingService.onEgressEnded(event.getEgressInfo());
 			default -> {
 			}

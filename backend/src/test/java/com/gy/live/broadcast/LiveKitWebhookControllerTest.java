@@ -12,6 +12,7 @@ import com.gy.live.user.UserRepository;
 import io.livekit.server.AccessToken;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.time.Instant;
 import java.util.Base64;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
@@ -77,6 +78,16 @@ class LiveKitWebhookControllerTest {
 		return """
 				{"event":"participant_left","room":{"name":"broadcast-%d"},"participant":{"identity":"%s"}}
 				""".formatted(broadcast.getId(), identity);
+	}
+
+	private static String participantJoined(Broadcast broadcast, String identity) {
+		return """
+				{"event":"participant_joined","room":{"name":"broadcast-%d"},"participant":{"identity":"%s"}}
+				""".formatted(broadcast.getId(), identity);
+	}
+
+	private void sendSigned(String body) throws Exception {
+		send(body, sign(body, IntegrationTest.LIVEKIT_SECRET)).andExpect(status().isOk());
 	}
 
 	private void awaitStatus(Broadcast broadcast, BroadcastStatus expected) throws InterruptedException {
@@ -163,6 +174,36 @@ class LiveKitWebhookControllerTest {
 
 		send(body, sign(body, IntegrationTest.LIVEKIT_SECRET)).andExpect(status().isOk());
 
+		Thread.sleep(600);
+		assertThat(statusOf(broadcast)).isEqualTo(BroadcastStatus.LIVE);
+	}
+
+	@Test
+	void 돌아왔다가_다시_나가면_마지막으로_나간_때부터_유예를_다시_센다() throws Exception {
+		Broadcast broadcast = liveBroadcast();
+		String room = "broadcast-" + broadcast.getId();
+		String identity = "broadcaster-" + owner.getId();
+		sendSigned(participantLeft(broadcast, identity));
+		liveKit.join(room, identity);
+		Thread.sleep(50);
+
+		liveKit.leave(room, identity);
+		Instant lastLeft = Instant.now();
+		sendSigned(participantLeft(broadcast, identity));
+
+		awaitStatus(broadcast, BroadcastStatus.ENDED);
+		Instant endedAt = broadcastRepository.findById(broadcast.getId()).orElseThrow().getEndedAt();
+		assertThat(endedAt).as("마지막 이탈부터 유예 200ms가 지난 뒤 종료").isAfterOrEqualTo(lastLeft.plusMillis(200));
+	}
+
+	@Test
+	void 돌아온_것이_확인되면_앞선_이탈_확인은_방송을_끝내지_않는다() throws Exception {
+		Broadcast broadcast = liveBroadcast();
+		String identity = "broadcaster-" + owner.getId();
+		sendSigned(participantLeft(broadcast, identity));
+		sendSigned(participantJoined(broadcast, identity));
+
+		// 다시 나간 웹훅은 아직 오지 않았고 방에는 없다. 새 이탈의 유예는 그 웹훅이나 주기 정리가 센다
 		Thread.sleep(600);
 		assertThat(statusOf(broadcast)).isEqualTo(BroadcastStatus.LIVE);
 	}

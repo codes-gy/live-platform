@@ -9,8 +9,10 @@ import org.springframework.data.jpa.repository.EntityGraph;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 public interface BroadcastRepository extends JpaRepository<Broadcast, Long> {
 
@@ -44,6 +46,16 @@ public interface BroadcastRepository extends JpaRepository<Broadcast, Long> {
 	@Lock(LockModeType.PESSIMISTIC_READ)
 	@Query("select b from Broadcast b where b.id = :id")
 	Optional<Broadcast> findForShareById(@Param("id") Long id);
+
+	/**
+	 * 방송자가 나가거나 들어온 시각을 남긴다. 행 전체를 다시 쓰지 않고 이 열만 바꿔 종료, 수정과 부딪치지 않게 한다.
+	 * @return 방송 중이라 기록했으면 1
+	 */
+	@Transactional
+	@Modifying
+	@Query(value = "UPDATE broadcasts SET broadcaster_presence_changed_at = :at WHERE id = :id AND status = 'LIVE'",
+			nativeQuery = true)
+	int touchBroadcasterPresence(@Param("id") Long id, @Param("at") Instant at);
 
 	/** 운영 지표(live.broadcasts.live)용. */
 	long countByStatus(BroadcastStatus status);

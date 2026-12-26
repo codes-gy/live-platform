@@ -8,6 +8,7 @@ import org.springframework.data.domain.Limit;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -30,6 +31,14 @@ public interface DonationRepository extends JpaRepository<Donation, Long> {
 	@Query("select d from Donation d where d.broadcast.id = :broadcastId "
 			+ "and d.status = com.gy.live.donation.DonationStatus.DONE order by d.id desc")
 	List<Donation> findDone(@Param("broadcastId") Long broadcastId, Limit limit);
+
+	/** 방송을 지울 때 승인 전 주문을 함께 지운다. 승인 전이라 결제된 돈이 없고, 지워진 주문은 나중에 승인할 수 없다. */
+	@Modifying
+	@Query("delete from Donation d where d.broadcast.id = :broadcastId "
+			+ "and d.status = com.gy.live.donation.DonationStatus.PENDING")
+	void deletePending(@Param("broadcastId") Long broadcastId);
+
+	boolean existsByBroadcastId(Long broadcastId);
 
 	@Query("select count(d) from Donation d where d.broadcast.id = :broadcastId "
 			+ "and d.status = com.gy.live.donation.DonationStatus.DONE")

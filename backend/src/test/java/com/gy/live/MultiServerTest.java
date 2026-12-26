@@ -11,7 +11,9 @@ import com.gy.live.support.LiveServer;
 import com.gy.live.support.LiveServer.Stream;
 import com.gy.live.user.UserRepository;
 import java.net.http.HttpResponse;
+import java.sql.Timestamp;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -349,6 +351,28 @@ class MultiServerTest {
 				(int) a.bean(FakeLiveKitRoomClient.class).deletedRooms.stream().filter(room::equals).count(),
 				(int) b.bean(FakeLiveKitRoomClient.class).deletedRooms.stream().filter(room::equals).count()).sum())
 				.isEqualTo(1);
+	}
+
+	@Test
+	void 두_서버가_이탈을_나눠_받아도_마지막_이탈부터_유예를_센다() throws Exception {
+		long id = a.startBroadcast(a.signup());
+		JdbcTemplate jdbc = a.bean(JdbcTemplate.class);
+		Long ownerId = jdbc.queryForObject("select owner_id from broadcasts where id = ?", Long.class, id);
+		String identity = RoomNames.broadcasterIdentity(ownerId);
+
+		a.bean(BroadcastLiveService.class).onParticipantLeft(RoomNames.of(id), identity);
+		Thread.sleep(50);
+		Instant lastLeft = Instant.now();
+		b.bean(BroadcastLiveService.class).onParticipantLeft(RoomNames.of(id), identity);
+
+		long deadline = System.currentTimeMillis() + 5_000;
+		Timestamp endedAt = null;
+		while (endedAt == null && System.currentTimeMillis() < deadline) {
+			Thread.sleep(50);
+			endedAt = jdbc.queryForObject("select ended_at from broadcasts where id = ?", Timestamp.class, id);
+		}
+		assertThat(endedAt).isNotNull();
+		assertThat(endedAt.toInstant()).isAfterOrEqualTo(lastLeft.plusMillis(200));
 	}
 
 	private static void sleep(long millis) {
