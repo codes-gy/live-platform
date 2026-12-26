@@ -34,6 +34,10 @@ services:
       LIVEKIT_URL: ${LIVEKIT_URL:?LIVEKIT_URL 필요}
       LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:?LIVEKIT_API_KEY 필요}
       LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?LIVEKIT_API_SECRET 필요}
+      # 선택: 비워 두면 요청 제한과 댓글 전달이 이 서버 메모리로 동작한다(서버 1대면 충분)
+      REDIS_URL: ${REDIS_URL:-}
+      # Tailscale Funnel만 X-Forwarded-For를 적는다(Next.js는 받은 값을 그대로 넘긴다)
+      TRUSTED_PROXIES: "1"
       # 선택: 비워 두면 후원 API는 503(PAYMENT_NOT_CONFIGURED), 녹화는 꺼진다
       TOSS_CLIENT_KEY: ${TOSS_CLIENT_KEY:-}
       TOSS_SECRET_KEY: ${TOSS_SECRET_KEY:-}

@@ -28,6 +28,23 @@ management:
         include: health,prometheus
 
 app:
+  # 여러 서버가 요청 제한과 댓글 이벤트를 함께 쓰는 Redis. 비우면 서버 한 대로 보고 메모리로 동작한다
+  redis:
+    url: ${REDIS_URL:}
+  # 요청 제한(ADR 0013). 넘으면 429 + Retry-After
+  limit:
+    # 백엔드 앞에서 X-Forwarded-For 끝에 주소를 붙이는 프록시 수. 운영(Heroku)은 웹 앱 라우터와 API 라우터, 2개
+    trusted-proxies: ${TRUSTED_PROXIES:2}
+    login-account:
+      max: 10
+      window: 15m
+    login-ip:
+      max: 100
+      window: 15m
+    comment:
+      max: 10
+      window: 30s
+    streams-per-ip: 100
   # 지표 주소(/actuator/prometheus) 접근 토큰. Prometheus는 Authorization: Bearer <값>으로 긁는다. 비우면 닫힌다
   metrics:
     token: ${METRICS_TOKEN:}

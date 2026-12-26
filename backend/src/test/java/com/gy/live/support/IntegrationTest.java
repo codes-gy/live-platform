@@ -8,8 +8,9 @@ import org.springframework.boot.micrometer.metrics.test.autoconfigure.AutoConfig
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
+import org.springframework.test.context.ContextConfiguration;
 
-/** 실제 PostgreSQL(Testcontainers) + 전체 스프링 컨텍스트 + MockMvc. 같은 설정끼리 컨텍스트를 재사용한다. */
+/** 실제 PostgreSQL, Redis(Testcontainers) + 전체 스프링 컨텍스트 + MockMvc. 같은 설정끼리 컨텍스트를 재사용한다. */
 @Target(ElementType.TYPE)
 @Retention(RetentionPolicy.RUNTIME)
 @SpringBootTest(properties = {
@@ -31,6 +32,7 @@ import org.springframework.context.annotation.Import;
 @AutoConfigureMockMvc
 // 테스트는 기본으로 지표 내보내기(Prometheus)를 끈다. /actuator/prometheus를 확인하려고 켠다
 @AutoConfigureMetrics
+@ContextConfiguration(initializers = RedisInitializer.class)
 @Import({TestcontainersConfig.class, FakeLiveKitConfig.class})
 public @interface IntegrationTest {
 

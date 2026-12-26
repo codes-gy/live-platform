@@ -19,6 +19,9 @@ services:
       timeout: 3s
       retries: 30
 
+  redis:
+    image: redis:7-alpine
+
   livekit:
     image: livekit/livekit-server:v1.9.1
     command: --dev --bind 0.0.0.0
@@ -28,6 +31,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      redis:
+        condition: service_started
       livekit:
         condition: service_started
     environment:
@@ -36,6 +41,7 @@ services:
       DB_PASSWORD: live
       COOKIE_SECURE: "false"
       CORS_ALLOWED_ORIGINS: http://localhost:3000
+      REDIS_URL: redis://redis:6379
       LIVEKIT_URL: ws://livekit:7880
       LIVEKIT_API_KEY: devkey
       LIVEKIT_API_SECRET: secret

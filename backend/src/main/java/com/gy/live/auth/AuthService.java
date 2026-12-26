@@ -7,6 +7,7 @@ import com.gy.live.global.error.ErrorCode;
 import com.gy.live.user.User;
 import com.gy.live.user.UserRepository;
 import java.util.Locale;
+import java.util.Optional;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -17,10 +18,13 @@ public class AuthService {
 
 	private final UserRepository userRepository;
 	private final PasswordEncoder passwordEncoder;
+	private final LoginAttemptLimiter loginLimiter;
 
-	public AuthService(UserRepository userRepository, PasswordEncoder passwordEncoder) {
+	public AuthService(UserRepository userRepository, PasswordEncoder passwordEncoder,
+			LoginAttemptLimiter loginLimiter) {
 		this.userRepository = userRepository;
 		this.passwordEncoder = passwordEncoder;
+		this.loginLimiter = loginLimiter;
 	}
 
 	@Transactional
@@ -38,11 +42,26 @@ public class AuthService {
 		}
 	}
 
-	@Transactional(readOnly = true)
-	public User login(LoginRequest request) {
-		return userRepository.findByEmail(normalize(request.email()))
-				.filter(user -> passwordEncoder.matches(request.password(), user.getPasswordHash()))
-				.orElseThrow(() -> new BusinessException(ErrorCode.LOGIN_FAILED));
+	/**
+	 * 계정이나 접속 IP의 실패가 한도에 닿으면 비밀번호를 확인하지 않고 429로 거절한다.
+	 * 읽기 한 번뿐이라 트랜잭션을 두지 않는다. 두면 Redis를 기다리는 동안 DB 커넥션을 붙잡는다.
+	 */
+	public User login(LoginRequest request, String clientIp) {
+		String email = normalize(request.email());
+		loginLimiter.begin(email, clientIp);
+		Optional<User> user;
+		try {
+			user = userRepository.findByEmail(email)
+					.filter(found -> passwordEncoder.matches(request.password(), found.getPasswordHash()));
+		} catch (RuntimeException e) {
+			loginLimiter.cancelled(email, clientIp);
+			throw e;
+		}
+		if (user.isEmpty()) {
+			throw new BusinessException(ErrorCode.LOGIN_FAILED);
+		}
+		loginLimiter.succeeded(email, clientIp);
+		return user.get();
 	}
 
 	@Transactional(readOnly = true)
